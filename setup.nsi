@@ -14,7 +14,7 @@ VIProductVersion "0.7.2.0"
 VIAddVersionKey "ProductName" "MicFX"
 VIAddVersionKey "FileDescription" "MicFX for Windows x64"
 VIAddVersionKey "FileVersion" "0.7.2"
-VIAddVersionKey "LegalCopyright" "MicFX"
+VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 @newbeeta"
 !define MUI_ABORTWARNING
 !define MUI_ICON "assets\MicFX.ico"
 !define MUI_UNICON "assets\MicFX.ico"
