@@ -5,6 +5,15 @@ const tabs=[
 ['profiles','Calibration','Pick a voice profile, then spend 20 seconds measuring room noise and two speaking levels.','Pilih profil suara, lalu ukur derau ruangan dan dua tingkat volume bicara selama 20 detik.'],
 ['outputs','Output','Send your voice to a virtual input and listen on separate headphones. Device names shown are examples.','Kirim suara ke input virtual dan dengarkan lewat headphone terpisah. Nama perangkat di sini hanya contoh.']]
 const faq=[
+['How do I use MicFX?','Bagaimana cara menggunakan MicFX?',
+'<b>1. Choose your microphone.</b> Select your physical mic at the bottom left. Speak and check that the waveform moves.<br><br><b>2. Shape your voice.</b> Unmute the mic, turn on FX Power and try Natural Clean. For a personalized setup, open Smart Calibration and follow the prompts for 20 seconds.<br><br><b>3. Listen or record.</b> Choose headphones under Settings → Audio Devices → Monitor Device, then click the headphone icon. To test a recording, click the red button, speak and click again to stop. Find the WAV file under Settings → Recording → Recording Location.',
+'<b>1. Pilih mikrofon.</b> Pilih mikrofon fisik di pojok kiri bawah. Coba bicara dan pastikan gelombang suara bergerak.<br><br><b>2. Atur suara.</b> Pastikan mikrofon tidak di-mute, nyalakan FX Power, lalu coba preset Natural Clean. Untuk menyesuaikan efek dengan suaramu, buka Smart Calibration dan ikuti petunjuk selama 20 detik.<br><br><b>3. Dengarkan atau rekam.</b> Pilih headphone di Settings → Audio Devices → Monitor Device, lalu klik ikon headphone. Untuk tes rekaman, klik tombol merah, bicara, lalu klik lagi untuk berhenti. Lokasi file WAV bisa dilihat di Settings → Recording → Recording Location.'],
+['How do I use MicFX in Discord, Zoom or OBS?','Bagaimana cara memakai MicFX di Discord, Zoom, atau OBS?',
+'Install VB-CABLE once and restart Windows. In MicFX, open <b>Settings → Audio Devices</b>, select <b>CABLE Input</b> as Output Device and enable Virtual Mic. Keep MicFX running.<br><br>In Discord or Zoom, choose <b>VB-Audio Virtual Cable (CABLE Output)</b> as the microphone. In OBS, add Audio Input Capture and select CABLE Output. Keep your usual speakers or headphones for playback. Speak and check the input meter in the receiving app.',
+'Pasang VB-CABLE sekali, lalu restart Windows. Di MicFX, buka <b>Settings → Audio Devices</b>, pilih <b>CABLE Input</b> sebagai Output Device dan aktifkan Virtual Mic. Biarkan MicFX tetap berjalan.<br><br>Di Discord atau Zoom, pilih <b>VB-Audio Virtual Cable (CABLE Output)</b> sebagai mikrofon. Di OBS, tambahkan Audio Input Capture lalu pilih CABLE Output. Tetap gunakan speaker atau headphone untuk mendengarkan suara. Coba bicara dan periksa indikator input di aplikasi tujuan.'],
+['How do I save my own preset?','Bagaimana cara menyimpan preset sendiri?',
+'Adjust an effect, click the preset name at the top, enter a name under My Presets and click <b>+ Save New</b>. The built-in preset stays unchanged. Use Export to back up your preset and Import to load it again.',
+'Atur efek, klik nama preset di bagian atas, isi nama di My Presets, lalu klik <b>+ Save New</b>. Preset bawaan tetap sama. Gunakan Export untuk mencadangkan preset dan Import untuk memuatnya kembali.'],
 ['Do I need VB-CABLE?','Apakah harus memakai VB-CABLE?',
 'Local recording and headphone monitoring work without a driver. To use MicFX in another app, choose a supported virtual device. If you already use Voicemeeter or Virtual Audio Cable, select its virtual input under Output Device. VB-CABLE by VB-Audio is donationware. <a href="https://vb-audio.com/Services/licensing.htm">Licensing and donations</a>.',
 'Perekaman lokal dan monitor headphone bisa berjalan tanpa driver tambahan. Untuk aplikasi lain, gunakan perangkat virtual yang didukung. Jika sudah memakai Voicemeeter atau Virtual Audio Cable, pilih input virtualnya di Output Device. VB-CABLE dari VB-Audio adalah donationware. <a href="https://vb-audio.com/Services/licensing.htm">Lisensi dan donasi</a>.'],
@@ -26,6 +35,8 @@ $('waves').innerHTML=('<svg viewBox="0 0 480 360" preserveAspectRatio="none">'+b
 const elements=Array.from(document.querySelectorAll('[data-id]'),el=>[el,el.innerHTML])
 let lang=0,active=0
 try{lang=+(localStorage.getItem('micfx-language')==='id')}catch{}
+const requestedLanguage=new URLSearchParams(location.search).get('lang')
+if(requestedLanguage==='id'||requestedLanguage==='en') lang=+(requestedLanguage==='id')
 function show(i){
  active=i
  const tab=tabs[i]
@@ -39,7 +50,8 @@ function render(){
  document.documentElement.lang=lang?'id':'en'
  $('lang').innerHTML=lang?'EN / <b>ID</b>':'<b>EN</b> / ID'
  elements.forEach(([el,en])=>el.innerHTML=lang?el.dataset.id:en)
- $('questions').innerHTML=faq.map(a=>'<details><summary>'+a[lang]+'</summary><p>'+a[lang+2]+'</p></details>').join('')
+ const previous=Array.from($('questions').children,d=>d.open)
+ $('questions').innerHTML=faq.map((a,i)=>'<details'+((previous[i]??(i===0&&location.hash==='#faq'))?' open':'')+'><summary>'+a[lang]+'</summary><p>'+a[lang+2]+'</p></details>').join('')
  show(active)
 }
 $('lang').onclick=()=>{lang=1-lang;render();try{localStorage.setItem('micfx-language',document.documentElement.lang)}catch{}}
