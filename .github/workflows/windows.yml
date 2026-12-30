@@ -1,0 +1,95 @@
+name: MicFX Windows x64
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a new beta release for the current Cargo version
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Windows cross-compiler and NSIS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64-posix nsis zip
+          rustup toolchain install 1.88.0 --profile minimal --target x86_64-pc-windows-gnu
+      - name: Test and build
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc-posix
+        run: |
+          node assets/gen.cjs
+          cargo +1.88.0 test --release --locked
+          cargo +1.88.0 build --release --locked --target x86_64-pc-windows-gnu
+      - name: Package and verify
+        id: package
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          grep -Fq "MicFX $version Beta" setup.nsi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          mkdir dist release
+          cp target/x86_64-pc-windows-gnu/release/micfx.exe dist/MicFX.exe
+          cp vendor/WebView2Loader.dll README.txt NOTICE.txt dist/
+          makensis -V2 setup.nsi
+          touch dist/portable.flag
+          (cd dist && zip -q9 "../release/MicFX-$version-Portable.zip" MicFX.exe WebView2Loader.dll portable.flag README.txt NOTICE.txt)
+          zip -q9 "release/MicFX-$version-Setup.zip" MicFX-Setup.exe
+          cd release
+          for z in *.zip; do unzip -tq "$z"; done
+          sha256sum *.zip > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: release/
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: >-
+      github.repository == 'newbeeta/MicFX' &&
+      (startsWith(github.ref, 'refs/tags/v') ||
+       (github.ref == 'refs/heads/main' &&
+        (inputs.publish || (github.event_name == 'push' && needs.build.outputs.version == '0.7.1'))))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: release-${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: release
+      - name: Publish only if the release does not exist
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists. Keeping existing files."
+            exit 0
+          fi
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            tags=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+            if grep -Fxq "refs/tags/$tag" <<< "$tags"; then echo "Tag already exists. Run on that tag instead."; exit 1; fi
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease \
+            --title "MicFX $VERSION Beta · Windows x64" \
+            --notes "Unsigned beta for Windows 10/11 x64. Requires WebView2 Runtime. Extract the ZIP before use. Setup offers the optional VB-CABLE driver by VB-Audio (www.vb-cable.com). VB-CABLE is a donationware, all participations are welcome. Portable users install the driver separately for virtual microphone routing. See README.txt for English and Indonesian instructions. Windows hardware testing is still pending." \
+            "MicFX-$VERSION-Setup.zip" "MicFX-$VERSION-Portable.zip" SHA256SUMS.txt
