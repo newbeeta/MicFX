@@ -2,7 +2,7 @@ MicFX 0.7.2 Beta  |  Windows 10/11 x64
 ENGLISH
 =======
 
-MicFX Freeware License v1.0 | Copyright © 2026 Azka Hanif
+MicFX Freeware License v1.0 | Copyright © 2026 @newbeeta
 Free for personal and professional use, including monetized content.
 See LICENSE for the full terms and NOTICE.txt for third-party notices.
 
@@ -122,7 +122,7 @@ MicFX 0.7.2 Beta  |  Windows 10/11 x64
 BAHASA INDONESIA
 ================
 
-MicFX Freeware License v1.0 | Hak cipta © 2026 Azka Hanif
+MicFX Freeware License v1.0 | Hak cipta © 2026 @newbeeta
 Gratis untuk penggunaan pribadi dan profesional, termasuk konten berbayar.
 Lihat LICENSE untuk ketentuan lengkap dan NOTICE.txt untuk komponen pihak ketiga.
 
