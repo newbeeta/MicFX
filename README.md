@@ -34,21 +34,21 @@ The interface uses English control names. Choose English or Indonesian tooltips 
 
 **[MicFX 0.7.1 Beta for Windows x64](https://github.com/newbeeta/MicFX/releases/tag/v0.7.1)** · [All releases](https://github.com/newbeeta/MicFX/releases)
 
-| Package | Choose this if… |
-| --- | --- |
-| [Setup ZIP](https://github.com/newbeeta/MicFX/releases/download/v0.7.1/MicFX-0.7.1-Setup.zip) | You want an installer with optional VB-CABLE setup for voice apps. |
-| [Portable ZIP](https://github.com/newbeeta/MicFX/releases/download/v0.7.1/MicFX-0.7.1-Portable.zip) | You prefer to extract and run MicFX from a writable folder. |
+**[Download Windows installer (.zip)](https://github.com/newbeeta/MicFX/releases/download/v0.7.1/MicFX-0.7.1-Setup.zip)**
 
-Both editions require [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). The beta app and installer are unsigned. Live Windows hardware testing is pending. The experimental MicFX driver is excluded from both downloads.
+> [!IMPORTANT]
+> **Virtual microphone output currently requires [VB-CABLE](https://vb-audio.com/Cable/), a third-party driver by VB-Audio.** Select the optional VB-CABLE component during setup to send processed audio to Discord, OBS or Zoom. Skip it if already installed or if you only record locally or monitor through headphones.
+
+MicFX requires [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). The beta app and installer are unsigned. Live Windows hardware testing is pending. The experimental MicFX driver is not included in the installer.
 
 ## Getting started
 
-1. Extract the ZIP. Run **MicFX-Setup.exe** or open **MicFX.exe** from the portable folder.
+1. Extract the ZIP. Run **MicFX-Setup.exe**.
 2. Choose your physical microphone at the bottom left. Keep your usual speakers as the Windows playback device.
 3. Select **Neutral** and speak. Try **Deep Clear Voice**, then toggle FX Power to compare.
 4. Click **Record** to save a WAV file or use headphones to monitor at low volume.
 
-**For Discord, OBS or Zoom**, install standard [VB-CABLE](https://vb-audio.com/Cable/) by VB-Audio and restart Windows. Enable **Settings → Audio Devices → Virtual Mic**. MicFX sends your voice to **CABLE Input**. Select **CABLE Output** as the microphone in the receiving app. If you renamed it, select **Microphone (MicFX)**.
+**For Discord, OBS or Zoom**, restart Windows after installing VB-CABLE. Enable **Settings → Audio Devices → Virtual Mic**. MicFX sends your voice to **CABLE Input**. Select **CABLE Output** as the microphone in the receiving app. If you renamed it, select **Microphone (MicFX)**.
 
 VB-CABLE is a donationware, all participations are welcome. [Support VB-Audio](https://www.vb-cable.com/).
 
@@ -82,14 +82,19 @@ Nama kontrol tetap dalam bahasa Inggris. Pilih penjelasan berbahasa Indonesia me
 
 ### Unduh dan mulai
 
-1. Unduh [installer](https://github.com/newbeeta/MicFX/releases/download/v0.7.1/MicFX-0.7.1-Setup.zip) atau [versi portable](https://github.com/newbeeta/MicFX/releases/download/v0.7.1/MicFX-0.7.1-Portable.zip). Ekstrak ZIP sebelum menjalankan aplikasi. Keduanya memerlukan [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+**[Unduh installer Windows (.zip)](https://github.com/newbeeta/MicFX/releases/download/v0.7.1/MicFX-0.7.1-Setup.zip)**
+
+> [!IMPORTANT]
+> **Output mikrofon virtual MicFX saat ini masih menggunakan [VB-CABLE](https://vb-audio.com/Cable/), driver pihak ketiga dari VB-Audio.** Centang VB-CABLE saat instalasi untuk mengirim suara ke Discord, OBS, atau Zoom. Lewati opsi ini kalau drivernya sudah terpasang atau kamu hanya ingin merekam dan mendengarkan suara lewat headphone.
+
+1. Ekstrak ZIP dan jalankan **MicFX-Setup.exe**. MicFX memerlukan [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 2. Pilih mikrofon fisik di kiri bawah. Pertahankan speaker yang biasa kamu gunakan sebagai perangkat pemutaran Windows.
 3. Mulai dari **Neutral**, lalu coba **Deep Clear Voice**. Klik tombol daya untuk membandingkan hasilnya dengan suara asli.
 4. Klik **Record** untuk merekam WAV. Untuk mendengar suara sendiri, gunakan headphone dengan volume rendah.
 
-**Untuk Discord, OBS, atau Zoom**, pasang [VB-CABLE](https://vb-audio.com/Cable/) standar dari VB-Audio lalu restart Windows. Aktifkan **Settings → Audio Devices → Virtual Mic**. MicFX mengirim suara ke **CABLE Input**. Pilih **CABLE Output** sebagai mikrofon di aplikasi tujuan, atau **Microphone (MicFX)** jika sudah diganti namanya.
+**Untuk Discord, OBS, atau Zoom**, restart Windows setelah memasang VB-CABLE. Aktifkan **Settings → Audio Devices → Virtual Mic**. MicFX mengirim suara ke **CABLE Input**. Pilih **CABLE Output** sebagai mikrofon di aplikasi tujuan, atau **Microphone (MicFX)** jika sudah diganti namanya.
 
-Aplikasi dan installer beta belum ditandatangani secara digital. Pengujian langsung pada perangkat Windows masih diperlukan. Driver eksperimental MicFX tidak disertakan dalam kedua paket.
+Aplikasi dan installer beta belum ditandatangani secara digital. Pengujian langsung pada perangkat Windows masih diperlukan. Driver eksperimental MicFX tidak disertakan dalam installer.
 
 ### Kontrol suara
 

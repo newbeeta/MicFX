@@ -14,12 +14,10 @@ New-Item -ItemType Directory -Force dist
 Copy-Item target\release\micfx.exe dist\MicFX.exe
 Copy-Item README.txt,NOTICE.txt,LICENSE,vendor\WebView2Loader.dll -Destination dist
 makensis setup.nsi
-New-Item -ItemType File -Force dist\portable.flag
-Compress-Archive -Path dist\* -DestinationPath MicFX-Portable.zip -Force
 Compress-Archive -Path MicFX-Setup.exe -DestinationPath MicFX-Setup.zip -Force
 ```
 
-Use a clean staging folder. The installer never copies portable.flag. The included GNU release uses the x64 loader shipped with webview2-com-sys 0.34.0. Both builds require the WebView2 Runtime installed separately.
+Use a clean staging folder. The included GNU release uses the x64 loader shipped with webview2-com-sys 0.34.0. The application requires the WebView2 Runtime installed separately.
 
 ## Cross-compile the Windows executable on Linux
 
@@ -34,8 +32,6 @@ mkdir -p dist
 cp target/x86_64-pc-windows-gnu/release/micfx.exe dist/MicFX.exe
 cp vendor/WebView2Loader.dll NOTICE.txt README.txt LICENSE dist/
 makensis setup.nsi
-touch dist/portable.flag
-(cd dist && zip -9 ../MicFX-Portable.zip MicFX.exe WebView2Loader.dll portable.flag NOTICE.txt README.txt LICENSE)
 zip -9 MicFX-Setup.zip MicFX-Setup.exe
 ```
 
@@ -43,7 +39,7 @@ zip -9 MicFX-Setup.zip MicFX-Setup.exe
 
 The native test suite uses synthetic audio and qa/patches.json. For an optional UI test with mock devices, install Python Playwright and Chromium, then run `python qa/test_ui.py`. Set CHROMIUM to use a specific browser executable. Inspect screenshots and exported configurations under qa/results. Copy qa/results/patches.json to qa/patches.json after reviewing intentional changes.
 
-Before stable release, test the installer, portable startup and uninstall on Windows x64. Check microphone permissions, USB reconnection, default communications switching, mute hotkey conflicts, tray, notifications and persistence. Test equal and distinct output and monitor devices with headphones at low volume. Verify no duplicate audio. Record WAV files with FX enabled, bypassed and muted, then inspect each bit depth. Check latency and dropouts in a longer session. Verify all five custom slots, import/export, settings navigation and preset switching. Sign release binaries before public distribution.
+Before stable release, test the installer, startup and uninstall on Windows x64. Check microphone permissions, USB reconnection, default communications switching, mute hotkey conflicts, tray, notifications and persistence. Test equal and distinct output and monitor devices with headphones at low volume. Verify no duplicate audio. Record WAV files with FX enabled, bypassed and muted, then inspect each bit depth. Check latency and dropouts in a longer session. Verify all five custom slots, import/export, settings navigation and preset switching. Sign release binaries before public distribution.
 
 
 ## VB-CABLE

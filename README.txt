@@ -12,23 +12,16 @@ to other apps. For recording or headphone monitoring alone, skip VB-CABLE.
 1. Install MicFX
 ----------------
 Close any running copy with Settings > Exit MicFX. Back up your presets
-before upgrading. Both editions require Microsoft Edge WebView2 Runtime.
+before upgrading. MicFX requires Microsoft Edge WebView2 Runtime.
 https://developer.microsoft.com/microsoft-edge/webview2/
 
-Setup edition
+Virtual microphone output currently requires VB-CABLE by VB-Audio.
   Extract the ZIP and run MicFX-Setup.exe. For a virtual microphone, select
   "Virtual Microphone Driver - VB-CABLE by VB-Audio" under Components.
   Skip this option if the standard VB-CABLE is already installed.
   Approve the administrator prompt for VB-Audio, choose Install Driver
   and restart Windows after installation. If offered Remove Driver, cancel
   and check the existing cable first. Removing MicFX leaves VB-CABLE installed.
-
-Portable edition
-  Extract the entire ZIP to a writable folder. Keep WebView2Loader.dll and
-  portable.flag next to MicFX.exe. For a virtual microphone, install the
-  standard Windows VB-CABLE from https://vb-audio.com/Cable/ separately.
-  Extract its ZIP, run VBCABLE_Setup_x64.exe as administrator, choose
-  Install Driver and restart Windows. Open MicFX.exe.
 
 2. Connect your microphone
 --------------------------
@@ -114,8 +107,7 @@ Optional display name — Microphone (MicFX)
 
 By default X hides MicFX in the tray. Settings > Exit MicFX stops the
 audio stream. MicFX mute affects only audio sent by MicFX.
-Session backups — installed %LOCALAPPDATA%\MicFX\state.json
-                  portable  Data\state.json
+Session backup — %LOCALAPPDATA%\MicFX\state.json
 Completely exit MicFX before copying session files.
 
 VB-CABLE by VB-Audio • https://www.vb-cable.com/
@@ -139,10 +131,10 @@ headphone, kamu bisa melewati instalasi VB-CABLE.
 1. Pasang MicFX
 ---------------
 Tutup versi lama lewat Settings > Exit MicFX. Cadangkan preset sebelum
-memperbarui aplikasi. Kedua versi memerlukan Microsoft Edge WebView2 Runtime.
+memperbarui aplikasi. MicFX memerlukan Microsoft Edge WebView2 Runtime.
 https://developer.microsoft.com/microsoft-edge/webview2/
 
-Versi installer
+Output mikrofon virtual saat ini masih menggunakan VB-CABLE dari VB-Audio.
   Ekstrak ZIP dan jalankan MicFX-Setup.exe. Untuk mikrofon virtual, centang
   "Virtual Microphone Driver - VB-CABLE by VB-Audio" di halaman Components.
   Lewati pilihan ini jika VB-CABLE standar sudah terpasang.
@@ -150,13 +142,6 @@ Versi installer
   restart Windows setelah pemasangan. Jika muncul pilihan Remove Driver,
   batalkan dan cek kabel yang sudah terpasang. Menghapus MicFX tidak
   menghapus VB-CABLE.
-
-Versi portable
-  Ekstrak seluruh ZIP ke folder yang bisa ditulisi. Simpan WebView2Loader.dll
-  dan portable.flag di folder yang sama dengan MicFX.exe. Untuk mikrofon
-  virtual, unduh VB-CABLE standar Windows dari https://vb-audio.com/Cable/
-  secara terpisah. Ekstrak ZIP, jalankan VBCABLE_Setup_x64.exe sebagai
-  administrator, pilih Install Driver, lalu restart Windows. Buka MicFX.exe.
 
 2. Hubungkan mikrofon
 ---------------------
@@ -248,8 +233,7 @@ Nama tampilan opsional — Microphone (MicFX)
 
 Secara bawaan, X menyembunyikan MicFX ke tray. Settings > Exit MicFX
 menghentikan pengiriman suara. Mute hanya memengaruhi suara dari MicFX.
-Lokasi cadangan sesi — installer  %LOCALAPPDATA%\MicFX\state.json
-                       portable   Data\state.json
+Lokasi cadangan sesi — %LOCALAPPDATA%\MicFX\state.json
 Keluar sepenuhnya dari MicFX sebelum menyalin file sesi.
 
 VB-CABLE dibuat oleh VB-Audio • https://www.vb-cable.com/

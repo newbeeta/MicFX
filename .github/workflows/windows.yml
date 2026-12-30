@@ -45,8 +45,6 @@ jobs:
           cp target/x86_64-pc-windows-gnu/release/micfx.exe dist/MicFX.exe
           cp vendor/WebView2Loader.dll README.txt NOTICE.txt LICENSE dist/
           makensis -V2 setup.nsi
-          touch dist/portable.flag
-          (cd dist && zip -q9 "../release/MicFX-$version-Portable.zip" MicFX.exe WebView2Loader.dll portable.flag README.txt NOTICE.txt LICENSE)
           zip -q9 "release/MicFX-$version-Setup.zip" MicFX-Setup.exe
           cd release
           for z in *.zip; do unzip -tq "$z"; done
@@ -91,5 +89,5 @@ jobs:
           fi
           gh release create "$tag" --target "$GITHUB_SHA" --prerelease \
             --title "MicFX $VERSION Beta · Windows x64" \
-            --notes "Unsigned beta for Windows 10/11 x64. Requires WebView2 Runtime. Extract the ZIP before use. Setup offers the optional VB-CABLE driver by VB-Audio (www.vb-cable.com). VB-CABLE is a donationware, all participations are welcome. Portable users install the driver separately for virtual microphone routing. See README.txt for English and Indonesian instructions. Windows hardware testing is still pending." \
-            "MicFX-$VERSION-Setup.zip" "MicFX-$VERSION-Portable.zip" SHA256SUMS.txt
+            --notes "Unsigned beta for Windows 10/11 x64. Requires WebView2 Runtime. Extract the ZIP before use. Virtual microphone output currently requires VB-CABLE by VB-Audio (www.vb-cable.com). Select it during setup for Discord, OBS or Zoom. Recording and headphone monitoring work without it. VB-CABLE is a donationware, all participations are welcome. Output mikrofon virtual saat ini masih menggunakan VB-CABLE dari VB-Audio. Rekaman lokal dan monitor headphone tetap berfungsi tanpa driver ini. See README.txt for English and Indonesian instructions. Windows hardware testing is still pending." \
+            "MicFX-$VERSION-Setup.zip" SHA256SUMS.txt
