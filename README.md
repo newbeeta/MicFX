@@ -16,6 +16,9 @@
 </p>
 <p align="center">
   <a href="https://github.com/newbeeta/MicFX/actions/workflows/windows.yml"><img src="https://github.com/newbeeta/MicFX/actions/workflows/windows.yml/badge.svg?branch=main" alt="Windows build"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Freeware-087fea" alt="License Freeware"></a>
+  <img src="https://img.shields.io/badge/Free_to_Use-100%25-238636" alt="Free to use">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Source-Available-555555" alt="Source available"></a>
   <img src="https://img.shields.io/badge/Built_with-Rust-087fea" alt="Built with Rust">
   <img src="https://img.shields.io/badge/Windows-10_%2F_11_x64-087fea" alt="Windows 10 and 11 x64">
   <a href="https://github.com/newbeeta/MicFX/releases"><img src="https://img.shields.io/badge/v0.7.1-Beta-087fea" alt="Version 0.7.1 beta"></a>
@@ -61,6 +64,12 @@ VB-CABLE is a donationware, all participations are welcome. [Support VB-Audio](h
 
 Press **Ctrl + Shift + M** to toggle mute. Change the shortcut under **Settings → Shortcuts & Alerts**. Closing the window sends MicFX to the tray by default. Choose **Settings → Exit MicFX** to stop processing.
 
+## License
+
+**Copyright © 2026 Azka Hanif.** The [MicFX Freeware License v1.0](LICENSE) permits free personal and professional use, including monetized content. You can study the source and make private test builds. Resale, rebranding, distributing modifications outside the permitted contribution process and incorporating the code into commercial products require written permission.
+
+The [experimental driver](driver/COPYING.md) remains GPL-3.0-or-later. Third-party components have separate terms. Check [VB-Audio licensing](https://vb-audio.com/Services/licensing.htm) for professional deployments.
+
 [Build from source](BUILD.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Third-party notices](NOTICE.txt) · [Experimental driver license](driver/LICENSE)
 
 ---
@@ -91,5 +100,11 @@ Aplikasi dan installer beta belum ditandatangani secara digital. Pengujian langs
 - **My Presets** menyediakan **Save New**, **Export**, dan **Import**. Bintang menandai perubahan yang belum disimpan.
 
 Tekan **Ctrl + Shift + M** untuk mute atau unmute. Ubah shortcut di **Settings → Shortcuts & Alerts**. Secara bawaan, tombol X menyembunyikan aplikasi ke tray. Pilih **Settings → Exit MicFX** untuk menghentikan pemrosesan.
+
+### Lisensi
+
+**Hak cipta © 2026 Azka Hanif.** [MicFX Freeware License v1.0](LICENSE) mengizinkan penggunaan gratis untuk keperluan pribadi dan profesional, termasuk konten yang menghasilkan uang. Kamu boleh mempelajari kode dan menguji modifikasi secara pribadi. Penjualan ulang, penggantian merek, distribusi modifikasi di luar proses kontribusi yang diizinkan, serta pemakaian kode dalam produk komersial memerlukan izin tertulis.
+
+[Driver eksperimental](driver/COPYING.md) tetap memakai GPL-3.0-or-later. Komponen pihak ketiga memiliki ketentuan sendiri. Periksa [lisensi VB-Audio](https://vb-audio.com/Services/licensing.htm) untuk penggunaan profesional.
 
 [Panduan lengkap dua bahasa](README.txt) · [Semua rilis](https://github.com/newbeeta/MicFX/releases)

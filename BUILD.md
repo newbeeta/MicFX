@@ -12,7 +12,7 @@ cargo test --release --locked
 cargo build --release --locked
 New-Item -ItemType Directory -Force dist
 Copy-Item target\release\micfx.exe dist\MicFX.exe
-Copy-Item README.txt,NOTICE.txt,vendor\WebView2Loader.dll -Destination dist
+Copy-Item README.txt,NOTICE.txt,LICENSE,vendor\WebView2Loader.dll -Destination dist
 makensis setup.nsi
 New-Item -ItemType File -Force dist\portable.flag
 Compress-Archive -Path dist\* -DestinationPath MicFX-Portable.zip -Force
@@ -32,10 +32,10 @@ cargo test --release --locked
 cargo build --release --locked --target x86_64-pc-windows-gnu
 mkdir -p dist
 cp target/x86_64-pc-windows-gnu/release/micfx.exe dist/MicFX.exe
-cp vendor/WebView2Loader.dll NOTICE.txt README.txt dist/
+cp vendor/WebView2Loader.dll NOTICE.txt README.txt LICENSE dist/
 makensis setup.nsi
 touch dist/portable.flag
-(cd dist && zip -9 ../MicFX-Portable.zip MicFX.exe WebView2Loader.dll portable.flag NOTICE.txt README.txt)
+(cd dist && zip -9 ../MicFX-Portable.zip MicFX.exe WebView2Loader.dll portable.flag NOTICE.txt README.txt LICENSE)
 zip -9 MicFX-Setup.zip MicFX-Setup.exe
 ```
 

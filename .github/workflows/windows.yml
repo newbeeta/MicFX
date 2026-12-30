@@ -43,10 +43,10 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           mkdir dist release
           cp target/x86_64-pc-windows-gnu/release/micfx.exe dist/MicFX.exe
-          cp vendor/WebView2Loader.dll README.txt NOTICE.txt dist/
+          cp vendor/WebView2Loader.dll README.txt NOTICE.txt LICENSE dist/
           makensis -V2 setup.nsi
           touch dist/portable.flag
-          (cd dist && zip -q9 "../release/MicFX-$version-Portable.zip" MicFX.exe WebView2Loader.dll portable.flag README.txt NOTICE.txt)
+          (cd dist && zip -q9 "../release/MicFX-$version-Portable.zip" MicFX.exe WebView2Loader.dll portable.flag README.txt NOTICE.txt LICENSE)
           zip -q9 "release/MicFX-$version-Setup.zip" MicFX-Setup.exe
           cd release
           for z in *.zip; do unzip -tq "$z"; done

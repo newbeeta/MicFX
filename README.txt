@@ -2,6 +2,10 @@ MicFX 0.7.1 Beta  |  Windows 10/11 x64
 ENGLISH
 =======
 
+MicFX Freeware License v1.0 | Copyright © 2026 Azka Hanif
+Free for personal and professional use, including monetized content.
+See LICENSE for the full terms and NOTICE.txt for third-party notices.
+
 Use MicFX to process your microphone, record WAV files and send your voice
 to other apps. For recording or headphone monitoring alone, skip VB-CABLE.
 
@@ -123,6 +127,10 @@ Licensing and support • https://vb-audio.com/Services/licensing.htm
 MicFX 0.7.1 Beta  |  Windows 10/11 x64
 BAHASA INDONESIA
 ================
+
+MicFX Freeware License v1.0 | Hak cipta © 2026 Azka Hanif
+Gratis untuk penggunaan pribadi dan profesional, termasuk konten berbayar.
+Lihat LICENSE untuk ketentuan lengkap dan NOTICE.txt untuk komponen pihak ketiga.
 
 MicFX mengolah suara mikrofon, merekam file WAV, dan mengirim suara ke
 aplikasi lain. Kalau hanya ingin merekam atau mendengarkan suara lewat

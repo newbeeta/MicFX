@@ -1,0 +1,57 @@
+MicFX Freeware License v1.0
+Copyright © 2026 Azka Hanif
+All rights reserved except as granted below.
+
+1. Scope
+
+This license covers only the original MicFX application code, user interface,
+artwork and documentation that Azka Hanif has the right to license and that
+are distributed under these terms. It does not cover your recordings or
+other content you create with MicFX.
+
+2. Free use
+
+You may download, install, run and make backup copies of the official
+application free of charge for personal, educational and professional use.
+You may use MicFX for paid work and monetized content, including streaming,
+games, podcasts, voice-overs and recordings. You owe no royalties to the
+licensor for this use. These permissions have no time limit or subscription
+fee for versions released under this license, provided you follow its terms.
+
+3. Source access
+
+You may read and study the covered source, build it locally, and make
+private changes for learning and testing. You may submit changes to the
+official MicFX project for review. This license does not limit rights
+granted under GitHub's terms, including viewing and forking a public
+repository on GitHub.
+
+4. Restrictions
+
+Without prior written permission from Azka Hanif, you may not
+- sell, rent, sublicense for a fee or otherwise resell MicFX, alone or
+  bundled with another product
+- rebrand MicFX, remove its attribution or present it as your own product
+- publish or distribute modified versions of the covered code or application
+  except as expressly permitted in section 3
+- incorporate the covered source code into a commercial product or service.
+
+Using MicFX to produce paid content or perform professional audio work is
+permitted under section 2. To share MicFX, link to the official releases.
+For additional permissions, contact the maintainer through the repository
+at https://github.com/newbeeta/MicFX.
+
+5. Separate components
+
+The experimental driver under driver/ is separate and remains governed by
+GPL-3.0-or-later. See driver/LICENSE and driver/COPYING.md. VB-CABLE,
+WebView2, fonts, icons, libraries and other third-party materials retain
+their own licenses. See NOTICE.txt, the accompanying component notices and
+https://vb-audio.com/Services/licensing.htm. No restriction in this license
+limits rights granted under those separate licenses or mandatory law.
+
+6. Warranty
+
+To the extent permitted by applicable law, MicFX is provided as is, without
+warranties of any kind. The licensor is not liable for damages arising from
+its use to the extent such exclusion is permitted by law.

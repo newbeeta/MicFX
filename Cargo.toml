@@ -2,6 +2,7 @@
 name = "micfx"
 version = "0.7.1"
 edition = "2021"
+license-file = "LICENSE"
 build="build.rs"
 
 [dependencies]
