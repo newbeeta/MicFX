@@ -21,7 +21,6 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/Source-Available-555555" alt="Source available"></a>
   <img src="https://img.shields.io/badge/Built_with-Rust-087fea" alt="Built with Rust">
   <img src="https://img.shields.io/badge/Windows-10_%2F_11_x64-087fea" alt="Windows 10 and 11 x64">
-  <a href="https://github.com/newbeeta/MicFX/releases"><img src="https://img.shields.io/badge/Native-Preview_9-087fea" alt="Native Preview 9"></a>
 </p>
 
 MicFX processes your microphone locally using Rust and WASAPI. Start with **Deep Clear Voice**, run **Smart Calibration** or build a preset from scratch. Hold <kbd>]</kbd> while MicFX is focused to hear what the current panel changes.
@@ -32,20 +31,20 @@ The interface uses English control names. Choose English or Indonesian tooltips 
 
 ## Download
 
-**[MicFX Native Preview 9 for Windows x64](https://github.com/newbeeta/MicFX/releases/tag/native-preview-9)** · [All releases](https://github.com/newbeeta/MicFX/releases)
+**[MicFX for Windows x64](https://github.com/newbeeta/MicFX/releases/latest)** · [All releases](https://github.com/newbeeta/MicFX/releases)
 
-**[Download Windows installer (.zip)](https://github.com/newbeeta/MicFX/releases/download/native-preview-9/MicFX-Preview9-newbeeta-Setup.zip)**
+**[Download Windows installer (.exe)](https://github.com/newbeeta/MicFX/releases/latest/download/MicFX-Installer.exe)**
 
-Native Preview 7 and later can update from **Settings → Help → Check for Updates**. Exit the old beta before opening the native app. They install separately.
+Check for updates in **Settings → Help → Check for Updates**. Exit the old beta before opening the native app. They install separately.
 
 > [!IMPORTANT]
 > **The default virtual microphone output uses [VB-CABLE](https://vb-audio.com/Cable/), a third-party driver by VB-Audio.** Select the optional VB-CABLE component during setup to send processed audio to Discord, OBS or Zoom. Skip it if already installed or if you only record locally or monitor through headphones.
 
-The native preview uses egui. The native app and installer are unsigned. Live Windows hardware testing is pending. The experimental MicFX driver is not included in the installer.
+MicFX uses egui. The native app and installer are unsigned. Live Windows hardware testing is pending. The experimental MicFX driver is not included in the installer.
 
 ## Getting started
 
-1. Extract the ZIP. Run **MicFX-Setup.exe**.
+1. Run **MicFX-Installer.exe**.
 2. Choose your physical microphone at the bottom left. Keep your usual speakers as the Windows playback device.
 3. Select **Neutral** and speak. Try **Deep Clear Voice**, then toggle FX Power to compare.
 4. Click **Record** to save a WAV file or use headphones to monitor at low volume.
@@ -70,7 +69,7 @@ Use **Ctrl + Alt + M** for mute, **Ctrl + Alt + N** for FX Power and **Ctrl + Al
 
 ## License
 
-**Copyright © 2026 @newbeeta.** The [MicFX Freeware License v1.0](LICENSE) permits free personal and professional use, including monetized content. You can study the source and make private test builds. Resale, rebranding, distributing modifications outside the permitted contribution process and incorporating the code into commercial products require written permission.
+**Copyright © 2026 MicFX.** The [MicFX Freeware License v1.0](LICENSE) permits free personal and professional use, including monetized content. You can study the source and make private test builds. Resale, rebranding, distributing modifications outside the permitted contribution process and incorporating the code into commercial products require written permission.
 
 The [experimental driver](driver/COPYING.md) remains GPL-3.0-or-later. Third-party components have separate terms. Check [VB-Audio licensing](https://vb-audio.com/Services/licensing.htm) for professional deployments.
 
@@ -86,14 +85,14 @@ Nama kontrol tetap dalam bahasa Inggris. Pilih penjelasan berbahasa Indonesia me
 
 ### Unduh dan mulai
 
-**[Unduh installer Windows (.zip)](https://github.com/newbeeta/MicFX/releases/download/native-preview-9/MicFX-Preview9-newbeeta-Setup.zip)**
+**[Unduh installer Windows (.exe)](https://github.com/newbeeta/MicFX/releases/latest/download/MicFX-Installer.exe)**
 
-Mulai Native Preview 7, buka **Settings → Help → Check for Updates** untuk memperbarui aplikasi. Tutup Beta lama sebelum menjalankan versi native. Keduanya terpasang secara terpisah.
+Buka **Settings → Help → Check for Updates** untuk memperbarui aplikasi. Tutup Beta lama sebelum menjalankan versi native. Keduanya terpasang secara terpisah.
 
 > [!IMPORTANT]
 > **Output mikrofon virtual bawaan MicFX masih menggunakan [VB-CABLE](https://vb-audio.com/Cable/), driver pihak ketiga dari VB-Audio.** Centang VB-CABLE saat instalasi untuk mengirim suara ke Discord, OBS, atau Zoom. Lewati opsi ini kalau drivernya sudah terpasang atau kamu hanya ingin merekam dan mendengarkan suara lewat headphone.
 
-1. Ekstrak ZIP dan jalankan **MicFX-Setup.exe**. Versi native menggunakan egui.
+1. Jalankan **MicFX-Installer.exe**. Versi native menggunakan egui.
 2. Pilih mikrofon fisik di kiri bawah. Pertahankan speaker yang biasa kamu gunakan sebagai perangkat pemutaran Windows.
 3. Mulai dari **Neutral**, lalu coba **Deep Clear Voice**. Klik tombol daya untuk membandingkan hasilnya dengan suara asli.
 4. Klik **Record** untuk merekam WAV. Untuk mendengar suara sendiri, gunakan headphone dengan volume rendah.
@@ -116,7 +115,7 @@ Gunakan **Ctrl + Alt + M** untuk mute, **Ctrl + Alt + N** untuk FX Power dan **C
 
 ### Lisensi
 
-**Hak cipta © 2026 @newbeeta.** [MicFX Freeware License v1.0](LICENSE) mengizinkan penggunaan gratis untuk keperluan pribadi dan profesional, termasuk konten yang menghasilkan uang. Kamu boleh mempelajari kode dan menguji modifikasi secara pribadi. Penjualan ulang, penggantian merek, distribusi modifikasi di luar proses kontribusi yang diizinkan, serta pemakaian kode dalam produk komersial memerlukan izin tertulis.
+**Hak cipta © 2026 MicFX.** [MicFX Freeware License v1.0](LICENSE) mengizinkan penggunaan gratis untuk keperluan pribadi dan profesional, termasuk konten yang menghasilkan uang. Kamu boleh mempelajari kode dan menguji modifikasi secara pribadi. Penjualan ulang, penggantian merek, distribusi modifikasi di luar proses kontribusi yang diizinkan, serta pemakaian kode dalam produk komersial memerlukan izin tertulis.
 
 [Driver eksperimental](driver/COPYING.md) tetap memakai GPL-3.0-or-later. Komponen pihak ketiga memiliki ketentuan sendiri. Periksa [lisensi VB-Audio](https://vb-audio.com/Services/licensing.htm) untuk penggunaan profesional.
 
