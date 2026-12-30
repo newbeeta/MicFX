@@ -1,23 +1,22 @@
-# MicFX 0.7.2 Beta
+# MicFX 0.7.2 Native Preview
 
-Use the repository root as the working directory. Rust implements the Windows host, WASAPI streams, DSP and WAV writer. The interface is local HTML, CSS and JavaScript embedded in the executable and rendered by Microsoft Edge WebView2. Presets live in assets/state.js. See README.txt for runtime setup, audio routing and limitations.
+The Windows desktop client uses Rust, egui, glow and WASAPI. Native layout and controls are in src/shell.rs and src/skin.rs. Factory data is embedded from assets/native.json. This preview installs separately and reads state.json on first run, then writes native-state.json.
 
 ## Build on Windows x64
 
-Use Rust stable 1.88 or later with the MSVC toolchain and Developer PowerShell for Visual Studio with Desktop development with C++ and the Windows SDK (rc.exe). Use NSIS 3 to package the installer. Node.js 18 or later is only needed to regenerate assets/ui.html after changes to the interface. No npm install is required.
+Use Rust stable 1.88 or later with the MSVC toolchain and Developer PowerShell for Visual Studio with Desktop development with C++ and the Windows SDK (rc.exe). Use NSIS 3 to package the installer.
 
 ```powershell
-node assets/gen.cjs
 cargo test --release --locked
 cargo build --release --locked
 New-Item -ItemType Directory -Force dist
 Copy-Item target\release\micfx.exe dist\MicFX.exe
-Copy-Item README.txt,NOTICE.txt,LICENSE,vendor\WebView2Loader.dll -Destination dist
+Copy-Item README.txt,NOTICE.txt,LICENSE -Destination dist
 makensis setup.nsi
 Compress-Archive -Path MicFX-Setup.exe -DestinationPath MicFX-Setup.zip -Force
 ```
 
-Use a clean staging folder. The included GNU release uses the x64 loader shipped with webview2-com-sys 0.34.0. The application requires the WebView2 Runtime installed separately.
+Use a clean staging folder. This build requires no WebView2 installation.
 
 ## Cross-compile the Windows executable on Linux
 
@@ -30,16 +29,16 @@ cargo test --release --locked
 cargo build --release --locked --target x86_64-pc-windows-gnu
 mkdir -p dist
 cp target/x86_64-pc-windows-gnu/release/micfx.exe dist/MicFX.exe
-cp vendor/WebView2Loader.dll NOTICE.txt README.txt LICENSE dist/
+cp NOTICE.txt README.txt LICENSE dist/
 makensis setup.nsi
 zip -9 MicFX-Setup.zip MicFX-Setup.exe
 ```
 
 ## Verification
 
-The native test suite uses synthetic audio and qa/patches.json. For an optional UI test with mock devices, install Python Playwright and Chromium, then run `python qa/test_ui.py`. Set CHROMIUM to use a specific browser executable. Inspect screenshots and exported configurations under qa/results. Copy qa/results/patches.json to qa/patches.json after reviewing intentional changes.
+The native test suite uses synthetic audio and qa/patches.json. On Linux, cargo test also renders panels in a headless egui context using simulated OS services. Compare against the original Windows build manually before release.
 
-Before stable release, test the installer, startup and uninstall on Windows x64. Check microphone permissions, USB reconnection, default communications switching, mute hotkey conflicts, tray, notifications and persistence. Test equal and distinct output and monitor devices with headphones at low volume. Verify no duplicate audio. Record WAV files with FX enabled, bypassed and muted, then inspect each bit depth. Check latency and dropouts in a longer session. Verify all five custom slots, import/export, settings navigation and preset switching. Sign release binaries before public distribution.
+Before stable release, test the installer, startup and uninstall on Windows x64. Check microphone permissions, USB reconnection, default communications switching, mute hotkey conflicts, tray, notifications and persistence. Test equal and distinct output and monitor devices with headphones at low volume. Verify no duplicate audio. Record WAV files with FX enabled, bypassed and muted, then inspect each bit depth. Check latency and dropouts in a longer session. Verify custom presets, import/export, settings navigation and preset switching. Sign release binaries before public distribution.
 
 
 ## VB-CABLE
@@ -47,3 +46,15 @@ Before stable release, test the installer, startup and uninstall on Windows x64.
 The optional setup component embeds the original standard VB-CABLE pack 46 files in vendor/VBCABLE. Source https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip
 Archive SHA-256 bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90.
 VB-CABLE by VB-Audio, www.vb-cable.com. VB-CABLE is a donationware, all participations are welcome. See https://vb-audio.com/Services/licensing.htm for terms. The experimental MicFX driver is a separate project and is not installed.
+
+## Native Preview updates
+
+For the next release, increment BUILD in src/updates.rs and the preview and
+file version in setup.nsi. Update the test fixture for the next build.
+Publish a GitHub release in newbeeta/MicFX with a tag such as
+`native-preview-8` and attach the raw `MicFX-Setup.exe` alongside any ZIP.
+The client checks the 100 most recent release entries on demand, including
+prereleases. It only offers a higher Native Preview number. It requires a
+GitHub SHA-256 asset digest, compares the bytes after download and before
+launch, and waits for the user to choose Exit & Install. This integrity
+check does not provide publisher code signing. No API token is required.

@@ -1,8 +1,7 @@
-use std::{env, fs, path::PathBuf, process::Command};
+use std::{env, path::PathBuf, process::Command};
 fn main() {
     let dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     println!("cargo:rerun-if-changed=assets");
-    fs::copy("assets/ui.html", dir.join("ui.html")).unwrap();
     if env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows" {
         let msvc = env::var("CARGO_CFG_TARGET_ENV").unwrap() == "msvc";
         let o = dir.join(if msvc { "icon.res" } else { "icon.o" });

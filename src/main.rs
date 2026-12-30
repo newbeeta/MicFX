@@ -1,8 +1,11 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+#[cfg(any(windows,test))] mod updates;
+#[cfg(any(windows,test))] mod skin;
+mod model;
 #[cfg(windows)]
 mod audio;
 mod dsp;
-#[cfg(windows)]
+#[cfg(any(windows,test))]
 mod shell;
 mod wav;
 #[cfg(test)]
@@ -139,7 +142,7 @@ mod tests {
     #[test]
     fn recording() {
         for b in [16, 24, 32] {
-            let mut w = wav::Wave::create(std::env::temp_dir(), b).unwrap();
+            let mut w = wav::Wave::create(std::env::temp_dir(), b,48000).unwrap();
             w.write(&[[0.5, -0.5]; 480]).unwrap();
             let path = w.path.clone();
             w.finish().unwrap();
@@ -221,7 +224,7 @@ mod integration {
         for i in 0..4800 {
             data.push(process(&mut engine, 0.5, i < 1600, i >= 3200))
         }
-        let mut w = wav::Wave::create(std::env::temp_dir(), 32).unwrap();
+        let mut w = wav::Wave::create(std::env::temp_dir(), 32,48000).unwrap();
         let path = w.path.clone();
         w.write(&data).unwrap();
         w.finish().unwrap();

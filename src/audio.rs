@@ -208,12 +208,12 @@ struct Config {
 pub enum Command {
     Config(Value),
     Sample(Value),
-    Record(PathBuf, u16),
+    Record(PathBuf, u16,u32),
     Stop,
     Quit,
 }
 enum WriteJob {
-    Start(PathBuf, u16),
+    Start(PathBuf, u16,u32),
     Write(Vec<Stereo>),
     Stop,
 }
@@ -259,7 +259,7 @@ unsafe fn worker(rx: Receiver<Command>, ui: Sender<Value>) -> Result<()> {
         let mut wave: Option<Wave> = None;
         while let Ok(job) = recv.recv() {
             let res: std::io::Result<()> = match job {
-                WriteJob::Start(dir, b) => Wave::create(dir, b).map(|f| {
+                WriteJob::Start(dir, b, rate) => Wave::create(dir, b, rate).map(|f| {
                     let _ = file_ui.send(json!({"event":"rec","active":true,"path":f.path}));
                     wave = Some(f)
                 }),
@@ -416,10 +416,10 @@ unsafe fn worker(rx: Receiver<Command>, ui: Sender<Value>) -> Result<()> {
                     }
                     Err(err) => msg(format!("Settings: {err}")),
                 },
-                Command::Record(dir, b) => {
+                Command::Record(dir, b, rate) => {
                     if capture.is_some() && !rec {
                         last_sample = Instant::now();
-                        let _ = send.send(WriteJob::Start(dir, b));
+                        let _ = send.send(WriteJob::Start(dir, b, rate));
                         rec = true
                     } else if capture.is_none() {
                         msg("No microphone available".into())
@@ -574,6 +574,7 @@ unsafe fn worker(rx: Receiver<Command>, ui: Sender<Value>) -> Result<()> {
             16
         }));
     }
+    let _ = send.send(WriteJob::Stop);
     drop(send);
     let _ = writer.join();
     let _ = windows::Win32::Media::timeEndPeriod(1);

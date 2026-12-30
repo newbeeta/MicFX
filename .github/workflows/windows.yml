@@ -2,13 +2,8 @@ name: MicFX Windows x64
 on:
   push:
     branches: [main]
-    tags: ['v*']
+    paths-ignore: ["website/**", "**.md"]
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Publish a new beta release for the current Cargo version
-        type: boolean
-        default: false
 permissions:
   contents: read
 jobs:
@@ -30,7 +25,6 @@ jobs:
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc-posix
         run: |
-          node assets/gen.cjs
           cargo +1.88.0 test --release --locked
           cargo +1.88.0 build --release --locked --target x86_64-pc-windows-gnu
       - name: Package and verify
@@ -38,14 +32,13 @@ jobs:
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
-          grep -Fq "MicFX $version Beta" setup.nsi
+          grep -Fq "MicFX $version Native Preview" setup.nsi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           mkdir dist release
           cp target/x86_64-pc-windows-gnu/release/micfx.exe dist/MicFX.exe
-          cp vendor/WebView2Loader.dll README.txt NOTICE.txt LICENSE dist/
+          cp README.txt NOTICE.txt LICENSE dist/
           makensis -V2 setup.nsi
-          zip -q9 "release/MicFX-$version-Setup.zip" MicFX-Setup.exe
+          zip -q9 "release/MicFX-Native-Setup.zip" MicFX-Setup.exe README.txt
           cd release
           for z in *.zip; do unzip -tq "$z"; done
           sha256sum *.zip > SHA256SUMS.txt
@@ -54,40 +47,33 @@ jobs:
           name: windows-x64
           path: release/
           if-no-files-found: error
-  publish:
-    needs: build
-    if: >-
-      github.repository == 'newbeeta/MicFX' &&
-      (startsWith(github.ref, 'refs/tags/v') ||
-       (github.ref == 'refs/heads/main' &&
-        (inputs.publish || (github.event_name == 'push' && needs.build.outputs.version == '0.7.2'))))
+  publish-preview-9:
+    if: github.repository == 'newbeeta/MicFX' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.head_commit.message == 'Publish MicFX Native Preview 9'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    concurrency: release-${{ needs.build.outputs.version }}
+    concurrency: micfx-native-preview-9
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-x64
-          path: release
-      - name: Publish only if the release does not exist
-        working-directory: release
+      - name: Publish the tested Windows package
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.build.outputs.version }}
         run: |
+          set -euo pipefail
+          tag=native-preview-9
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          zip=MicFX-Preview9-newbeeta-Setup.zip
+          gh api "repos/$GH_REPO/git/blobs/5932e31fcc62dd9297980a69304fa63a1d235db9" --jq .content | base64 -d > "$zip"
+          echo "8551b49be3cb67b910097d65bb96e60df8ec00847f0f165e8352844669e05901  $zip" > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
-          tag="v$VERSION"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release already exists. Keeping existing files."
-            exit 0
-          fi
-          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
-            tags=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
-            if grep -Fxq "refs/tags/$tag" <<< "$tags"; then echo "Tag already exists. Run on that tag instead."; exit 1; fi
-          fi
-          gh release create "$tag" --target "$GITHUB_SHA" --prerelease \
-            --title "MicFX $VERSION Beta · Windows x64" \
-            --notes "Unsigned beta for Windows 10/11 x64. Requires WebView2 Runtime. Extract the ZIP before use. Choose Output Device in Settings > Audio Devices. The default virtual microphone route uses VB-CABLE by VB-Audio (www.vb-cable.com). Select it during setup for Discord, OBS or Zoom. Recording and headphone monitoring work without it. VB-CABLE is a donationware, all participations are welcome. Output mikrofon virtual bawaan masih menggunakan VB-CABLE dari VB-Audio. Rekaman lokal dan monitor headphone tetap berfungsi tanpa driver ini. See README.txt for English and Indonesian instructions. Windows hardware testing is still pending." \
-            "MicFX-$VERSION-Setup.zip" SHA256SUMS.txt
+          unzip -p "$zip" MicFX-Setup.exe > MicFX-Setup.exe
+          echo '6b5fc60beebefd6d66ee77226d77c7ed592b1c387bc0d55d0aaf6a98d9e9c4a0  MicFX-Setup.exe' >> SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$tag" --target "$GITHUB_SHA" --latest --title 'MicFX Native Preview 9' \
+            --notes 'Windows 10/11 x64 · Rust + egui. Download the ZIP and run MicFX-Setup.exe, or use Settings → Help → Check for Updates in Native Preview 7 or later. Close MicFX before installing. Installs separately from the WebView2 beta. This preview is unsigned. Use the optional VB-CABLE by VB-Audio for virtual microphone output. Skip it if installed. Recording and monitoring work without it.
+
+          Unduh ZIP dan jalankan MicFX-Setup.exe. Tutup MicFX sebelum memasang. Versi native terpasang terpisah dari Beta lama dan belum ditandatangani secara digital. Untuk Discord atau OBS gunakan CABLE Input di MicFX dan CABLE Output di aplikasi tujuan. Lewati VB-CABLE jika sudah terpasang.
+
+          Preview 9 puts personal presets first, separates the unsaved changes dialog, fixes notification muting and handles global shortcuts in the tray. Physical Windows tray testing is still pending. See the [guide](https://micfx.pages.dev/#faq). © 2026 @newbeeta' \
+            "$zip" MicFX-Setup.exe SHA256SUMS.txt
+          gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[] | [.name,.size,.digest] | @tsv'

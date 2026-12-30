@@ -1,4 +1,4 @@
-MicFX 0.7.2 Beta  |  Windows 10/11 x64
+MicFX 0.7.2 Native Preview  |  Windows 10/11 x64
 ENGLISH
 =======
 
@@ -12,8 +12,7 @@ to other apps. For recording or headphone monitoring alone, skip VB-CABLE.
 1. Install MicFX
 ----------------
 Close any running copy with Settings > Exit MicFX. Back up your presets
-before upgrading. MicFX requires Microsoft Edge WebView2 Runtime.
-https://developer.microsoft.com/microsoft-edge/webview2/
+before testing. The native preview uses egui and OpenGL.
 
 The default virtual microphone output uses VB-CABLE by VB-Audio.
   Extract the ZIP and run MicFX-Setup.exe. For a virtual microphone, select
@@ -62,11 +61,15 @@ Optional display name — Microphone (MicFX)
   FX Power off  Original microphone, with recording and monitoring available
   Mute          Silence from MicFX while the recording timer keeps running
   Monitor       Listen on headphones chosen in Settings > Audio Devices
-  Record        Click once to start and again to stop a 48 kHz stereo WAV
+  Record        Click once to start and again to stop a stereo WAV
 
   Start monitoring at low volume. Use headphones to avoid feedback.
-  Choose the WAV format and folder in Settings > Recording.
+  Choose the WAV format, sample rate (default 48 kHz) and folder in Settings > Recording.
   The default folder is Documents\MicFX\Recordings.
+
+  In Settings > Performance, choose Custom under Buffer Mode. Drag the
+  slider or click the number, type 128–4096 samples and press Enter.
+  Switching to a preset keeps the last custom size.
 
 4. Presets, effects and calibration
 ----------------------------------
@@ -75,6 +78,10 @@ Optional display name — Microphone (MicFX)
   Export        Write the current settings, including unsaved edits, to
                 a .micfx file. This does not overwrite the saved preset.
   Import        Open a .micfx file smaller than 128 KiB and name the copy.
+
+  When switching with unsaved changes, Cancel keeps editing and Discard
+  switches presets. Save As creates a personal copy of a factory preset.
+  Save updates an existing personal preset before switching.
 
   A star marks edits. The save icon updates the selected personal preset.
   The pencil renames it and the trash icon deletes it. Factory presets
@@ -85,8 +92,16 @@ Optional display name — Microphone (MicFX)
   double-click empty space to add a band, drag to adjust frequency and
   gain, scroll to change Q and right-click a point to remove it.
   Click an effect panel heading to bypass that panel. Hold ] while MicFX
-  has focus to compare, then release. Ctrl + Shift + M toggles global
-  mute by default. Change shortcuts in Settings > Shortcuts & Alerts.
+  has focus to compare, then release. Ctrl + Alt + M toggles mute,
+  Ctrl + Alt + N toggles FX Power and Ctrl + Alt + B toggles Monitor.
+  These three global shortcuts also work in the system tray. Change them
+  in Settings > Shortcuts & Alerts. Turn on Mute Notifications to silence
+  mute and unmute alerts.
+  Waveform is the default. Click it to choose another visualizer.
+
+  Use Settings > Help > Check for Updates, then Download Update.
+  Stop recording and choose Exit & Install to start the installer.
+  Only newer Native Previews are offered. You can skip VB-CABLE if installed.
 
   For Smart Calibration, stop recording, turn Monitor off, enable FX,
   unmute and restore bypassed panels. Choose a profile and press Start
@@ -118,7 +133,7 @@ Licensing and support • https://vb-audio.com/Services/licensing.htm
 
 =======================================================================
 
-MicFX 0.7.2 Beta  |  Windows 10/11 x64
+MicFX 0.7.2 Native Preview  |  Windows 10/11 x64
 BAHASA INDONESIA
 ================
 
@@ -133,8 +148,7 @@ headphone, kamu bisa melewati instalasi VB-CABLE.
 1. Pasang MicFX
 ---------------
 Tutup versi lama lewat Settings > Exit MicFX. Cadangkan preset sebelum
-memperbarui aplikasi. MicFX memerlukan Microsoft Edge WebView2 Runtime.
-https://developer.microsoft.com/microsoft-edge/webview2/
+menguji aplikasi. Versi native ini menggunakan egui dan OpenGL.
 
 Output mikrofon virtual bawaan masih menggunakan VB-CABLE dari VB-Audio.
   Ekstrak ZIP dan jalankan MicFX-Setup.exe. Untuk mikrofon virtual, centang
@@ -188,12 +202,16 @@ Nama tampilan opsional — Microphone (MicFX)
   Mute             Suara dari MicFX hening, durasi rekaman tetap berjalan
   Monitor          Dengarkan lewat headphone di Settings > Audio Devices
   Record           Klik untuk mulai dan klik lagi untuk mengakhiri
-                   rekaman WAV stereo 48 kHz
+                   rekaman WAV stereo
 
   Mulai dengan volume monitor rendah. Gunakan headphone agar suara dari
-  speaker tidak masuk kembali ke mikrofon. Pilih format WAV dan lokasi
+  speaker tidak masuk kembali ke mikrofon. Pilih format WAV, sample rate (default 48 kHz), dan lokasi
   penyimpanan di Settings > Recording.
   Folder awal rekaman adalah Documents\MicFX\Recordings.
+
+  Buka Settings > Performance, lalu pilih Custom di Buffer Mode. Geser
+  slider atau klik angkanya, ketik 128–4096 sampel, lalu tekan Enter.
+  Nilai Custom tetap tersimpan saat memilih mode lain.
 
 4. Preset, efek, dan kalibrasi
 -----------------------------
@@ -202,6 +220,10 @@ Nama tampilan opsional — Microphone (MicFX)
   Export        Simpan pengaturan saat ini, termasuk perubahan yang belum
                 disimpan, ke file .micfx. Preset yang tersimpan tetap utuh.
   Import        Buka file .micfx di bawah 128 KiB dan beri nama salinannya.
+
+  Saat berganti preset, pilih Cancel untuk tetap mengedit atau Discard
+  untuk berpindah tanpa menyimpan. Save As membuat salinan pribadi dari
+  preset bawaan. Save memperbarui preset pribadi sebelum berpindah.
 
   Bintang menandai perubahan. Ikon simpan memperbarui preset pribadi yang
   dipilih. Ikon pensil mengganti nama dan ikon tempat sampah menghapus
@@ -213,8 +235,16 @@ Nama tampilan opsional — Microphone (MicFX)
   frekuensi dan gain, gulir untuk mengubah Q, lalu klik kanan untuk menghapus.
   Klik judul panel efek untuk melewati pemrosesan di panel itu saja.
   Saat jendela MicFX aktif, tahan ] untuk membandingkan lalu lepaskan.
-  Shortcut awal untuk mute global adalah Ctrl + Shift + M. Ubah melalui
-  Settings > Shortcuts & Alerts.
+  Tekan Ctrl + Alt + M untuk mute, Ctrl + Alt + N untuk FX Power dan
+  Ctrl + Alt + B untuk Monitor. Ubah shortcut global melalui Settings >
+  Shortcuts & Alerts. Ketiga shortcut global tetap aktif di system tray.
+  Aktifkan Mute Notifications untuk membisukan notifikasi mute dan unmute.
+  Klik Waveform untuk memilih visualisasi lain.
+
+  Buka Settings > Help > Check for Updates, lalu klik Download Update.
+  Hentikan rekaman dan pilih Exit & Install untuk menjalankan installer.
+  Hanya Native Preview yang lebih baru yang ditawarkan. Lewati pemasangan
+  VB-CABLE jika driver sudah terpasang.
 
   Untuk Smart Calibration, hentikan rekaman, matikan Monitor, nyalakan FX,
   matikan Mute, dan aktifkan kembali panel yang di-bypass. Pilih profil
