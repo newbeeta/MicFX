@@ -5,6 +5,7 @@ dist/
 /driver/obj/
 /driver/build/
 /MicFX-Setup.exe
+/MicFX-Installer.exe
 /klog
 *.pfx
 .env*

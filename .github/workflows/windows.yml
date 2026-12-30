@@ -32,27 +32,27 @@ jobs:
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          grep -Fq "MicFX $version Native Preview" setup.nsi
+          build=$(sed -n 's/^const BUILD: u32 = \([0-9]*\);/\1/p' src/updates.rs)
+          grep -Fxq "!define VERSION \"$version.$build\"" setup.nsi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           mkdir dist release
           cp target/x86_64-pc-windows-gnu/release/micfx.exe dist/MicFX.exe
           cp README.txt NOTICE.txt LICENSE dist/
           makensis -V2 setup.nsi
-          zip -q9 "release/MicFX-Native-Setup.zip" MicFX-Setup.exe README.txt
+          mv MicFX-Installer.exe release/
           cd release
-          for z in *.zip; do unzip -tq "$z"; done
-          sha256sum *.zip > SHA256SUMS.txt
+          sha256sum MicFX-Installer.exe > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
           path: release/
           if-no-files-found: error
-  publish-preview-9:
-    if: github.repository == 'newbeeta/MicFX' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.head_commit.message == 'Publish MicFX Native Preview 9'
+  publish-installer:
+    if: github.repository == 'newbeeta/MicFX' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.head_commit.message == 'Publish MicFX installer 0.7.2.10'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    concurrency: micfx-native-preview-9
+    concurrency: micfx-native-preview-10
     steps:
       - name: Publish the tested Windows package
         env:
@@ -60,20 +60,18 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=native-preview-9
+          tag=native-preview-10
           if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
-          zip=MicFX-Preview9-newbeeta-Setup.zip
-          gh api "repos/$GH_REPO/git/blobs/5932e31fcc62dd9297980a69304fa63a1d235db9" --jq .content | base64 -d > "$zip"
-          echo "8551b49be3cb67b910097d65bb96e60df8ec00847f0f165e8352844669e05901  $zip" > SHA256SUMS.txt
+          gh api "repos/$GH_REPO/git/blobs/40ce3bd7dbd54b2db8fc0db4ff4d987f28ee7845" --jq .content | base64 -d > MicFX-Installer.exe
+          echo '3270b07630c1a5db61099afb15971dc04f5a2a342673560707faf31025f9a459  MicFX-Installer.exe' > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
-          unzip -p "$zip" MicFX-Setup.exe > MicFX-Setup.exe
-          echo '6b5fc60beebefd6d66ee77226d77c7ed592b1c387bc0d55d0aaf6a98d9e9c4a0  MicFX-Setup.exe' >> SHA256SUMS.txt
-          sha256sum -c SHA256SUMS.txt
-          gh release create "$tag" --target "$GITHUB_SHA" --latest --title 'MicFX Native Preview 9' \
-            --notes 'Windows 10/11 x64 · Rust + egui. Download the ZIP and run MicFX-Setup.exe, or use Settings → Help → Check for Updates in Native Preview 7 or later. Close MicFX before installing. Installs separately from the WebView2 beta. This preview is unsigned. Use the optional VB-CABLE by VB-Audio for virtual microphone output. Skip it if installed. Recording and monitoring work without it.
+          cp MicFX-Installer.exe MicFX-Setup.exe
+          sha256sum MicFX-Setup.exe >> SHA256SUMS.txt
+          gh release create "$tag" --target "$GITHUB_SHA" --latest --title 'MicFX' \
+            --notes 'Download [MicFX-Installer.exe](https://github.com/newbeeta/MicFX/releases/download/native-preview-10/MicFX-Installer.exe) for Windows 10/11 x64. Close MicFX before installing. The setup screen shows the version. This installer is unsigned. Select VB-CABLE only if you need a virtual microphone and do not have the driver installed. The compatibility download is identical and supports older updaters.
 
-          Unduh ZIP dan jalankan MicFX-Setup.exe. Tutup MicFX sebelum memasang. Versi native terpasang terpisah dari Beta lama dan belum ditandatangani secara digital. Untuk Discord atau OBS gunakan CABLE Input di MicFX dan CABLE Output di aplikasi tujuan. Lewati VB-CABLE jika sudah terpasang.
+          Unduh MicFX-Installer.exe untuk Windows 10/11 x64. Tutup MicFX sebelum memasang. Versi tertera di layar awal setup. Installer belum ditandatangani secara digital. Pilih VB-CABLE jika kamu memerlukan mikrofon virtual dan belum memasang drivernya. File kompatibilitas berisi installer yang sama untuk pembaruan dari versi lama.
 
-          Preview 9 puts personal presets first, separates the unsaved changes dialog, fixes notification muting and handles global shortcuts in the tray. Physical Windows tray testing is still pending. See the [guide](https://micfx.pages.dev/#faq). © 2026 @newbeeta' \
-            "$zip" MicFX-Setup.exe SHA256SUMS.txt
+          [FAQ](https://micfx.pages.dev/#faq)' \
+            MicFX-Installer.exe 'MicFX-Setup.exe#Compatibility update' SHA256SUMS.txt
           gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[] | [.name,.size,.digest] | @tsv'

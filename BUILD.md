@@ -13,7 +13,7 @@ New-Item -ItemType Directory -Force dist
 Copy-Item target\release\micfx.exe dist\MicFX.exe
 Copy-Item README.txt,NOTICE.txt,LICENSE -Destination dist
 makensis setup.nsi
-Compress-Archive -Path MicFX-Setup.exe -DestinationPath MicFX-Setup.zip -Force
+Get-FileHash MicFX-Installer.exe
 ```
 
 Use a clean staging folder. This build requires no WebView2 installation.
@@ -31,7 +31,7 @@ mkdir -p dist
 cp target/x86_64-pc-windows-gnu/release/micfx.exe dist/MicFX.exe
 cp NOTICE.txt README.txt LICENSE dist/
 makensis setup.nsi
-zip -9 MicFX-Setup.zip MicFX-Setup.exe
+sha256sum MicFX-Installer.exe
 ```
 
 ## Verification
@@ -49,10 +49,10 @@ VB-CABLE by VB-Audio, www.vb-cable.com. VB-CABLE is a donationware, all particip
 
 ## Native Preview updates
 
-For the next release, increment BUILD in src/updates.rs and the preview and
-file version in setup.nsi. Update the test fixture for the next build.
+For the next release, increment BUILD in src/updates.rs and the version in setup.nsi and assets/icon.rc. Update the test fixture for the next build.
 Publish a GitHub release in newbeeta/MicFX with a tag such as
-`native-preview-8` and attach the raw `MicFX-Setup.exe` alongside any ZIP.
+`native-preview-10` and attach `MicFX-Installer.exe`. Include identical bytes
+as `MicFX-Setup.exe` for clients using builds 7–9.
 The client checks the 100 most recent release entries on demand, including
 prereleases. It only offers a higher Native Preview number. It requires a
 GitHub SHA-256 asset digest, compares the bytes after download and before

@@ -3,7 +3,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{path::PathBuf, sync::mpsc};
 
-const BUILD: u32 = 9;
+const BUILD: u32 = 10;
 #[derive(Clone, Debug)]
 struct Release {
     build: u32,
@@ -26,14 +26,14 @@ fn candidate(data: &Value) -> Result<Option<Release>, &'static str> {
     else {
         return Ok(None);
     };
-    let url=format!("https://github.com/newbeeta/MicFX/releases/download/native-preview-{build}/MicFX-Setup.exe");
+    let url=format!("https://github.com/newbeeta/MicFX/releases/download/native-preview-{build}/MicFX-Installer.exe");
     let asset = release["assets"]
         .as_array()
         .and_then(|a| {
             a.iter()
                 .find(|x| x["browser_download_url"] == url && x["state"] == "uploaded")
         })
-        .ok_or("This preview has no compatible Windows installer.")?;
+        .ok_or("This release has no compatible Windows installer.")?;
     let digest = asset["digest"]
         .as_str()
         .and_then(|s| s.strip_prefix("sha256:"))
@@ -104,10 +104,11 @@ fn perform(state: State) -> Result<State, &'static str> {
                 std::env::var_os("LOCALAPPDATA").ok_or("Missing local application folder.")?,
             )
             .join("MicFXNativePreview")
-            .join("Updates");
+            .join("Updates")
+            .join(r.build.to_string());
             let err = "Cannot save the installer. Check free space and permissions.";
             fs::create_dir_all(&dir).map_err(|_| err)?;
-            let path = dir.join(format!("MicFX-Setup-{}.exe", r.build));
+            let path = dir.join("MicFX-Installer.exe");
             if path.exists() {
                 fs::remove_file(&path).map_err(|_| err)?;
             }
@@ -125,7 +126,7 @@ fn perform(state: State) -> Result<State, &'static str> {
             let data = serde_json::from_slice(&bytes).map_err(|_| "Invalid release list.")?;
             Ok(match candidate(&data)? {
                 Some(r) => State::Available(r),
-                None => State::Note("No newer Native Preview found."),
+                None => State::Note("MicFX is up to date."),
             })
         }
     }
@@ -146,18 +147,12 @@ impl Updater {
             }
         }
         c.line(292., 536., 1200., 536., 1., L);
-        c.text(
-            292.,
-            573.,
-            format!("MicFX · Native Preview {BUILD}"),
-            16.,
-            W,
-        );
+        c.text(292., 573., format!("MicFX · 0.7.2.{BUILD}"), 16., W);
         let (label, status) = match &self.state {
             State::Available(r) => (
                 "Download Update",
                 format!(
-                    "Native Preview {} available · {:.1} MB",
+                    "Update {} available · {:.1} MB",
                     r.build,
                     r.size as f64 / 1048576.
                 ),
@@ -168,13 +163,13 @@ impl Updater {
                     "Stop recording or calibration first.".into()
                 } else {
                     format!(
-                        "Preview {} verified. MicFX will close and start setup.",
+                        "Update {} verified. MicFX will close and start setup.",
                         r.build
                     )
                 },
             ),
             State::Note(text) => ("Check for Updates", text.to_string()),
-            State::Idle => ("Check for Updates", "GitHub · newbeeta/MicFX".into()),
+            State::Idle => ("Check for Updates", "GitHub Releases".into()),
         };
         let a = r(292., 596., 194., 40.);
         let blocked = self.job.is_some() || (busy && matches!(self.state, State::Ready(..)));
@@ -247,15 +242,15 @@ mod tests {
     use serde_json::json;
     #[test]
     fn preview_only_and_integrity() {
-        let mut data = json!([{"draft":false,"tag_name":"v9.0.0"},{"draft":false,"tag_name":"native-preview-9"},{"draft":true,"tag_name":"native-preview-11"}]);
+        let mut data = json!([{"draft":false,"tag_name":"v9.0.0"},{"draft":false,"tag_name":"native-preview-10"},{"draft":true,"tag_name":"native-preview-12"}]);
         assert!(candidate(&data).unwrap().is_none());
         let bytes = b"MZpreview";
-        data.as_array_mut().unwrap().push(json!({"draft":false,"tag_name":"native-preview-10","assets":[{"state":"uploaded","browser_download_url":"https://github.com/newbeeta/MicFX/releases/download/native-preview-10/MicFX-Setup.exe","size":bytes.len(),"digest":format!("sha256:{:x}",Sha256::digest(bytes))}]}));
+        data.as_array_mut().unwrap().push(json!({"draft":false,"tag_name":"native-preview-11","assets":[{"state":"uploaded","browser_download_url":"https://github.com/newbeeta/MicFX/releases/download/native-preview-11/MicFX-Installer.exe","size":bytes.len(),"digest":format!("sha256:{:x}",Sha256::digest(bytes))}]}));
         let r = candidate(&data).unwrap().unwrap();
-        assert!(r.url.ends_with("/MicFX-Setup.exe"));
+        assert!(r.url.ends_with("/MicFX-Installer.exe"));
         let _available = State::Available(r.clone());
-        let ready = State::Ready(r.clone(), PathBuf::from("MicFX-Setup.exe"));
-        assert!(matches!(ready,State::Ready(_,p) if p.ends_with("MicFX-Setup.exe")));
+        let ready = State::Ready(r.clone(), PathBuf::from("MicFX-Installer.exe"));
+        assert!(matches!(ready,State::Ready(_,p) if p.ends_with("MicFX-Installer.exe")));
         assert!(verified(bytes, &r));
         assert!(!verified(b"MZchanged", &r));
         data[3]["assets"][0]["digest"] = Value::Null;

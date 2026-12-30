@@ -3,23 +3,26 @@ Unicode True
 !include "x64.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
-Name "MicFX 0.7.2 Native Preview 9"
-OutFile "MicFX-Setup.exe"
+Name "MicFX"
+!define VERSION "0.7.2.10"
+OutFile "MicFX-Installer.exe"
 InstallDir "$LOCALAPPDATA\Programs\MicFXNativePreview"
 
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 Icon "assets\MicFX.ico"
 UninstallIcon "assets\MicFX.ico"
-VIProductVersion "0.7.2.9"
-VIAddVersionKey "ProductName" "MicFX Native Preview"
+VIProductVersion "${VERSION}"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "ProductName" "MicFX"
 VIAddVersionKey "FileDescription" "MicFX for Windows x64"
-VIAddVersionKey "FileVersion" "0.7.2"
-VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 @newbeeta"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 MicFX"
 !define MUI_ABORTWARNING
 !define MUI_ICON "assets\MicFX.ico"
 !define MUI_UNICON "assets\MicFX.ico"
-!define MUI_WELCOMEPAGE_TEXT "Install MicFX for this Windows user. Close any open copy of MicFX before upgrading.$\r$\n$\r$\nNative preview with egui. Installs separately from MicFX Beta. Choose the optional VB-CABLE driver for other apps.$\r$\nVB-CABLE by VB-Audio · www.vb-cable.com$\r$\nVB-CABLE is a donationware, all participations are welcome."
+!define MUI_WELCOMEPAGE_TITLE "MicFX Setup"
+!define MUI_WELCOMEPAGE_TEXT "Version ${VERSION} $\r$\n$\r$\nInstall MicFX for this Windows user. Close any open copy of MicFX before upgrading.$\r$\n$\r$\nMicFX installs separately from MicFX Beta. Choose the optional VB-CABLE driver for other apps.$\r$\nVB-CABLE by VB-Audio · www.vb-cable.com$\r$\nVB-CABLE is a donationware, all participations are welcome."
 !insertmacro MUI_PAGE_WELCOME
 
 !insertmacro MUI_PAGE_COMPONENTS
@@ -64,11 +67,13 @@ File "dist\NOTICE.txt"
 File "LICENSE"
 WriteUninstaller "$INSTDIR\Uninstall-MicFX.exe"
 WriteRegStr HKCU "Software\MicFXNativePreview" "Path" "$INSTDIR"
-WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MicFXNativePreview" "DisplayName" "MicFX Native Preview"
-WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MicFXNativePreview" "DisplayVersion" "0.7.2 Native Preview 9"
+WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MicFXNativePreview" "DisplayName" "MicFX"
+WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MicFXNativePreview" "DisplayVersion" "${VERSION}"
 WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MicFXNativePreview" "DisplayIcon" "$INSTDIR\MicFX.exe"
 WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MicFXNativePreview" "UninstallString" '"$INSTDIR\Uninstall-MicFX.exe"'
-CreateShortcut "$SMPROGRAMS\MicFX Native Preview.lnk" "$INSTDIR\MicFX.exe"
+Delete "$SMPROGRAMS\MicFX Native Preview.lnk"
+Rename "$DESKTOP\MicFX Native Preview.lnk" "$DESKTOP\MicFX (x64).lnk"
+CreateShortcut "$SMPROGRAMS\MicFX (x64).lnk" "$INSTDIR\MicFX.exe"
 SectionEnd
 Section /o "Virtual Microphone Driver - VB-CABLE by VB-Audio"
 ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Services\VBAudioVACMME" "ImagePath"
@@ -90,7 +95,7 @@ end_vb:
 SetOutPath "$INSTDIR"
 SectionEnd
 Section /o "Desktop shortcut"
-CreateShortcut "$DESKTOP\MicFX Native Preview.lnk" "$INSTDIR\MicFX.exe"
+CreateShortcut "$DESKTOP\MicFX (x64).lnk" "$INSTDIR\MicFX.exe"
 SectionEnd
 Section "Uninstall"
 FindWindow $0 "" "MicFX Native Preview"
@@ -100,6 +105,8 @@ ${If} $0 != 0
 ${EndIf}
 Delete "$SMPROGRAMS\MicFX Native Preview.lnk"
 Delete "$DESKTOP\MicFX Native Preview.lnk"
+Delete "$SMPROGRAMS\MicFX (x64).lnk"
+Delete "$DESKTOP\MicFX (x64).lnk"
 DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MicFXNativePreview"
 DeleteRegValue HKCU "Software\MicFXNativePreview" "Path"
 ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "MicFX Native Preview"

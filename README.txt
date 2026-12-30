@@ -1,8 +1,8 @@
-MicFX 0.7.2 Native Preview  |  Windows 10/11 x64
+MicFX  |  Windows 10/11 x64
 ENGLISH
 =======
 
-MicFX Freeware License v1.0 | Copyright © 2026 @newbeeta
+MicFX Freeware License v1.0 | Copyright © 2026 MicFX
 Free for personal and professional use, including monetized content.
 See LICENSE for the full terms and NOTICE.txt for third-party notices.
 
@@ -12,10 +12,10 @@ to other apps. For recording or headphone monitoring alone, skip VB-CABLE.
 1. Install MicFX
 ----------------
 Close any running copy with Settings > Exit MicFX. Back up your presets
-before testing. The native preview uses egui and OpenGL.
+before testing. MicFX uses egui and OpenGL.
 
 The default virtual microphone output uses VB-CABLE by VB-Audio.
-  Extract the ZIP and run MicFX-Setup.exe. For a virtual microphone, select
+  Run MicFX-Installer.exe. For a virtual microphone, select
   "Virtual Microphone Driver - VB-CABLE by VB-Audio" under Components.
   Skip this option if the standard VB-CABLE is already installed.
   Approve the administrator prompt for VB-Audio, choose Install Driver
@@ -101,7 +101,7 @@ Optional display name — Microphone (MicFX)
 
   Use Settings > Help > Check for Updates, then Download Update.
   Stop recording and choose Exit & Install to start the installer.
-  Only newer Native Previews are offered. You can skip VB-CABLE if installed.
+  Only newer versions are offered. You can skip VB-CABLE if installed.
 
   For Smart Calibration, stop recording, turn Monitor off, enable FX,
   unmute and restore bypassed panels. Choose a profile and press Start
@@ -133,11 +133,11 @@ Licensing and support • https://vb-audio.com/Services/licensing.htm
 
 =======================================================================
 
-MicFX 0.7.2 Native Preview  |  Windows 10/11 x64
+MicFX  |  Windows 10/11 x64
 BAHASA INDONESIA
 ================
 
-MicFX Freeware License v1.0 | Hak cipta © 2026 @newbeeta
+MicFX Freeware License v1.0 | Hak cipta © 2026 MicFX
 Gratis untuk penggunaan pribadi dan profesional, termasuk konten berbayar.
 Lihat LICENSE untuk ketentuan lengkap dan NOTICE.txt untuk komponen pihak ketiga.
 
@@ -151,7 +151,7 @@ Tutup versi lama lewat Settings > Exit MicFX. Cadangkan preset sebelum
 menguji aplikasi. Versi native ini menggunakan egui dan OpenGL.
 
 Output mikrofon virtual bawaan masih menggunakan VB-CABLE dari VB-Audio.
-  Ekstrak ZIP dan jalankan MicFX-Setup.exe. Untuk mikrofon virtual, centang
+  Jalankan MicFX-Installer.exe. Untuk mikrofon virtual, centang
   "Virtual Microphone Driver - VB-CABLE by VB-Audio" di halaman Components.
   Lewati pilihan ini jika VB-CABLE standar sudah terpasang.
   Izinkan akses administrator untuk VB-Audio, pilih Install Driver, lalu
@@ -243,7 +243,7 @@ Nama tampilan opsional — Microphone (MicFX)
 
   Buka Settings > Help > Check for Updates, lalu klik Download Update.
   Hentikan rekaman dan pilih Exit & Install untuk menjalankan installer.
-  Hanya Native Preview yang lebih baru yang ditawarkan. Lewati pemasangan
+  Hanya versi yang lebih baru yang ditawarkan. Lewati pemasangan
   VB-CABLE jika driver sudah terpasang.
 
   Untuk Smart Calibration, hentikan rekaman, matikan Monitor, nyalakan FX,

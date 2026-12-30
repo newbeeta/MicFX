@@ -1,4 +1,4 @@
-MicFX Native Preview • Third-party notices
+MicFX • Third-party notices
 
 ======================================================================
 Lucide-LICENSE.txt
