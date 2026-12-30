@@ -1,0 +1,10 @@
+dist/
+/target/
+/qa/results/
+/driver/bin/
+/driver/obj/
+/driver/build/
+/MicFX-Setup.exe
+/klog
+*.pfx
+.env*
