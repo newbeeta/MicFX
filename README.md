@@ -68,7 +68,7 @@ Press **Ctrl + Shift + M** to toggle mute. Change the shortcut under **Settings 
 
 ## License
 
-**Copyright © 2026 Azka Hanif.** The [MicFX Freeware License v1.0](LICENSE) permits free personal and professional use, including monetized content. You can study the source and make private test builds. Resale, rebranding, distributing modifications outside the permitted contribution process and incorporating the code into commercial products require written permission.
+**Copyright © 2026 @newbeeta.** The [MicFX Freeware License v1.0](LICENSE) permits free personal and professional use, including monetized content. You can study the source and make private test builds. Resale, rebranding, distributing modifications outside the permitted contribution process and incorporating the code into commercial products require written permission.
 
 The [experimental driver](driver/COPYING.md) remains GPL-3.0-or-later. Third-party components have separate terms. Check [VB-Audio licensing](https://vb-audio.com/Services/licensing.htm) for professional deployments.
 
@@ -112,7 +112,7 @@ Tekan **Ctrl + Shift + M** untuk mute atau unmute. Ubah shortcut di **Settings �
 
 ### Lisensi
 
-**Hak cipta © 2026 Azka Hanif.** [MicFX Freeware License v1.0](LICENSE) mengizinkan penggunaan gratis untuk keperluan pribadi dan profesional, termasuk konten yang menghasilkan uang. Kamu boleh mempelajari kode dan menguji modifikasi secara pribadi. Penjualan ulang, penggantian merek, distribusi modifikasi di luar proses kontribusi yang diizinkan, serta pemakaian kode dalam produk komersial memerlukan izin tertulis.
+**Hak cipta © 2026 @newbeeta.** [MicFX Freeware License v1.0](LICENSE) mengizinkan penggunaan gratis untuk keperluan pribadi dan profesional, termasuk konten yang menghasilkan uang. Kamu boleh mempelajari kode dan menguji modifikasi secara pribadi. Penjualan ulang, penggantian merek, distribusi modifikasi di luar proses kontribusi yang diizinkan, serta pemakaian kode dalam produk komersial memerlukan izin tertulis.
 
 [Driver eksperimental](driver/COPYING.md) tetap memakai GPL-3.0-or-later. Komponen pihak ketiga memiliki ketentuan sendiri. Periksa [lisensi VB-Audio](https://vb-audio.com/Services/licensing.htm) untuk penggunaan profesional.
 
