@@ -1,4 +1,4 @@
-# MicFX 0.7.1 Beta
+# MicFX 0.7.2 Beta
 
 Use the repository root as the working directory. Rust implements the Windows host, WASAPI streams, DSP and WAV writer. The interface is local HTML, CSS and JavaScript embedded in the executable and rendered by Microsoft Edge WebView2. Presets live in assets/state.js. See README.txt for runtime setup, audio routing and limitations.
 

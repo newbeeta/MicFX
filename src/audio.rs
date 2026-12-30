@@ -16,6 +16,8 @@ use windows::{
     },
 };
 
+use crate::is_virtual_bus;
+
 unsafe fn list(e: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<Value> {
     let devices = e.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
     let id = |d: &IMMDevice| -> Result<String> {
@@ -31,6 +33,7 @@ unsafe fn list(e: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<Value> {
     let mut rows = vec![];
     let mut micfx = vec![];
     let mut vb = vec![];
+    let mut virtual_sinks = vec![];
     for i in 0..devices.GetCount()? {
         if let Ok(d) = devices.Item(i) {
             if let Ok(uid) = id(&d) {
@@ -53,12 +56,16 @@ unsafe fn list(e: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<Value> {
                 } else if adapter.eq_ignore_ascii_case("MicFX Virtual Audio")
                     || name.ends_with("(MicFX Virtual Audio)") {
                     micfx.push(json!([uid,name]));
+                } else if is_virtual_bus(&adapter, &name) {
+                    if flow == eRender {
+                        virtual_sinks.push(json!([uid, name]));
+                    }
                 } else { rows.push(json!([uid,name])) }
             }
         }
     }
     let default_id = if rows.iter().any(|r| r[0]==def) {def} else {String::new()};
-    Ok(json!({"def":default_id,"list":rows,"micfx":micfx,"vb":vb}))
+    Ok(json!({"def":default_id,"list":rows,"micfx":micfx,"vb":vb,"virtual":virtual_sinks}))
 }
 struct Capture {
     _c: IAudioClient,

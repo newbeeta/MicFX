@@ -21,7 +21,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/Source-Available-555555" alt="Source available"></a>
   <img src="https://img.shields.io/badge/Built_with-Rust-087fea" alt="Built with Rust">
   <img src="https://img.shields.io/badge/Windows-10_%2F_11_x64-087fea" alt="Windows 10 and 11 x64">
-  <a href="https://github.com/newbeeta/MicFX/releases"><img src="https://img.shields.io/badge/v0.7.1-Beta-087fea" alt="Version 0.7.1 beta"></a>
+  <a href="https://github.com/newbeeta/MicFX/releases"><img src="https://img.shields.io/badge/v0.7.2-Beta-087fea" alt="Version 0.7.2 beta"></a>
 </p>
 
 MicFX processes your microphone locally using Rust and WASAPI. Start with **Deep Clear Voice**, run **Smart Calibration** or build a preset from scratch. Hold <kbd>]</kbd> while MicFX is focused to hear what the current panel changes.
@@ -32,12 +32,12 @@ The interface uses English control names. Choose English or Indonesian tooltips 
 
 ## Download
 
-**[MicFX 0.7.1 Beta for Windows x64](https://github.com/newbeeta/MicFX/releases/tag/v0.7.1)** · [All releases](https://github.com/newbeeta/MicFX/releases)
+**[MicFX 0.7.2 Beta for Windows x64](https://github.com/newbeeta/MicFX/releases/tag/v0.7.2)** · [All releases](https://github.com/newbeeta/MicFX/releases)
 
-**[Download Windows installer (.zip)](https://github.com/newbeeta/MicFX/releases/download/v0.7.1/MicFX-0.7.1-Setup.zip)**
+**[Download Windows installer (.zip)](https://github.com/newbeeta/MicFX/releases/download/v0.7.2/MicFX-0.7.2-Setup.zip)**
 
 > [!IMPORTANT]
-> **Virtual microphone output currently requires [VB-CABLE](https://vb-audio.com/Cable/), a third-party driver by VB-Audio.** Select the optional VB-CABLE component during setup to send processed audio to Discord, OBS or Zoom. Skip it if already installed or if you only record locally or monitor through headphones.
+> **The default virtual microphone output uses [VB-CABLE](https://vb-audio.com/Cable/), a third-party driver by VB-Audio.** Select the optional VB-CABLE component during setup to send processed audio to Discord, OBS or Zoom. Skip it if already installed or if you only record locally or monitor through headphones.
 
 MicFX requires [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). The beta app and installer are unsigned. Live Windows hardware testing is pending. The experimental MicFX driver is not included in the installer.
 
@@ -48,7 +48,9 @@ MicFX requires [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge
 3. Select **Neutral** and speak. Try **Deep Clear Voice**, then toggle FX Power to compare.
 4. Click **Record** to save a WAV file or use headphones to monitor at low volume.
 
-**For Discord, OBS or Zoom**, restart Windows after installing VB-CABLE. Enable **Settings → Audio Devices → Virtual Mic**. MicFX sends your voice to **CABLE Input**. Select **CABLE Output** as the microphone in the receiving app. If you renamed it, select **Microphone (MicFX)**.
+**For Discord, OBS or Zoom**, restart Windows after installing VB-CABLE. In **Settings → Audio Devices**, select **CABLE Input** under **Output Device** and enable **Virtual Mic**. MicFX sends your voice to **CABLE Input**. Select **CABLE Output** as the microphone in the receiving app. If you renamed it, select **Microphone (MicFX)**.
+
+Already using Voicemeeter or Virtual Audio Cable? Choose its virtual input under **Output Device** and route the matching output to your voice app. MicFX remembers your selection and pauses transmission if it disconnects.
 
 VB-CABLE is a donationware, all participations are welcome. [Support VB-Audio](https://www.vb-cable.com/).
 
@@ -82,17 +84,19 @@ Nama kontrol tetap dalam bahasa Inggris. Pilih penjelasan berbahasa Indonesia me
 
 ### Unduh dan mulai
 
-**[Unduh installer Windows (.zip)](https://github.com/newbeeta/MicFX/releases/download/v0.7.1/MicFX-0.7.1-Setup.zip)**
+**[Unduh installer Windows (.zip)](https://github.com/newbeeta/MicFX/releases/download/v0.7.2/MicFX-0.7.2-Setup.zip)**
 
 > [!IMPORTANT]
-> **Output mikrofon virtual MicFX saat ini masih menggunakan [VB-CABLE](https://vb-audio.com/Cable/), driver pihak ketiga dari VB-Audio.** Centang VB-CABLE saat instalasi untuk mengirim suara ke Discord, OBS, atau Zoom. Lewati opsi ini kalau drivernya sudah terpasang atau kamu hanya ingin merekam dan mendengarkan suara lewat headphone.
+> **Output mikrofon virtual bawaan MicFX masih menggunakan [VB-CABLE](https://vb-audio.com/Cable/), driver pihak ketiga dari VB-Audio.** Centang VB-CABLE saat instalasi untuk mengirim suara ke Discord, OBS, atau Zoom. Lewati opsi ini kalau drivernya sudah terpasang atau kamu hanya ingin merekam dan mendengarkan suara lewat headphone.
 
 1. Ekstrak ZIP dan jalankan **MicFX-Setup.exe**. MicFX memerlukan [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 2. Pilih mikrofon fisik di kiri bawah. Pertahankan speaker yang biasa kamu gunakan sebagai perangkat pemutaran Windows.
 3. Mulai dari **Neutral**, lalu coba **Deep Clear Voice**. Klik tombol daya untuk membandingkan hasilnya dengan suara asli.
 4. Klik **Record** untuk merekam WAV. Untuk mendengar suara sendiri, gunakan headphone dengan volume rendah.
 
-**Untuk Discord, OBS, atau Zoom**, restart Windows setelah memasang VB-CABLE. Aktifkan **Settings → Audio Devices → Virtual Mic**. MicFX mengirim suara ke **CABLE Input**. Pilih **CABLE Output** sebagai mikrofon di aplikasi tujuan, atau **Microphone (MicFX)** jika sudah diganti namanya.
+**Untuk Discord, OBS, atau Zoom**, restart Windows setelah memasang VB-CABLE. Di **Settings → Audio Devices**, pilih **CABLE Input** pada **Output Device** dan aktifkan **Virtual Mic**. MicFX mengirim suara ke **CABLE Input**. Pilih **CABLE Output** sebagai mikrofon di aplikasi tujuan, atau **Microphone (MicFX)** jika sudah diganti namanya.
+
+Kalau sudah memakai Voicemeeter atau Virtual Audio Cable, pilih input virtualnya di **Output Device** dan gunakan output pasangannya di aplikasi tujuan. MicFX mengingat pilihanmu dan menghentikan pengiriman jika perangkat terputus.
 
 Aplikasi dan installer beta belum ditandatangani secara digital. Pengujian langsung pada perangkat Windows masih diperlukan. Driver eksperimental MicFX tidak disertakan dalam installer.
 

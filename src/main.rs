@@ -18,6 +18,24 @@ fn process(eng: &mut Engine, x: f32, fx: bool, mute: bool) -> Stereo {
         eng.sample(x)
     }
 }
+// Only offer known virtual routing drivers, never arbitrary playback devices.
+fn is_virtual_bus(adapter: &str, endpoint: &str) -> bool {
+    let name = format!("{adapter} {endpoint}").to_ascii_lowercase();
+    (name.contains("vb-audio") && (name.contains("voicemeeter")
+        || name.contains("voice meeter") || name.contains("vb-audio cable ")
+        || name.contains("hi-fi cable")))
+        || name.contains("virtual audio cable")
+}
+
+#[test]
+fn recognized_virtual_buses() {
+    assert!(is_virtual_bus("VB-Audio VoiceMeeter VAIO", "Voicemeeter Input"));
+    assert!(is_virtual_bus("", "Line 1 (Virtual Audio Cable)"));
+    assert!(!is_virtual_bus("Bluetooth", "Speakers (LG-PL5)"));
+    assert!(!is_virtual_bus("FxSound Audio Enhancer", "FxSound Speakers"));
+    assert!(!is_virtual_bus("Realtek", "CABLE Input"));
+}
+
 fn paths(out: &str, mon: &str, listen: bool) -> (bool, bool) {
     (
         !out.is_empty() && (out != mon || listen),

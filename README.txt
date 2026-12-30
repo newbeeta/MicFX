@@ -1,4 +1,4 @@
-MicFX 0.7.1 Beta  |  Windows 10/11 x64
+MicFX 0.7.2 Beta  |  Windows 10/11 x64
 ENGLISH
 =======
 
@@ -15,7 +15,7 @@ Close any running copy with Settings > Exit MicFX. Back up your presets
 before upgrading. MicFX requires Microsoft Edge WebView2 Runtime.
 https://developer.microsoft.com/microsoft-edge/webview2/
 
-Virtual microphone output currently requires VB-CABLE by VB-Audio.
+The default virtual microphone output uses VB-CABLE by VB-Audio.
   Extract the ZIP and run MicFX-Setup.exe. For a virtual microphone, select
   "Virtual Microphone Driver - VB-CABLE by VB-Audio" under Components.
   Skip this option if the standard VB-CABLE is already installed.
@@ -30,9 +30,11 @@ Virtual microphone output currently requires VB-CABLE by VB-Audio.
     Allow desktop apps to access the microphone.
   • In MicFX, use the lower-left selector to choose the physical microphone,
     for example your 3.5 mm headset mic. Leave Monitor off for now.
-  • Open Settings > Audio Devices. Switch Virtual Mic on when VB-CABLE
-    appears. MicFX remembers this choice and sends audio to CABLE Input.
-  • Select CABLE Output as the microphone in Discord, Zoom or your game.
+  • Open Settings > Audio Devices. Select Output Device > CABLE Input
+    and turn on Virtual Mic. For Voicemeeter or Virtual Audio Cable,
+    choose its virtual input instead and use its matching recording device.
+    MicFX remembers the selection and pauses transmission on disconnect.
+  • For VB-CABLE, select CABLE Output as the microphone in Discord, Zoom or your game.
     In OBS, add an Audio Input Capture source and select CABLE Output.
     Keep headphones or speakers selected for playback in the receiving app.
 
@@ -116,7 +118,7 @@ Licensing and support • https://vb-audio.com/Services/licensing.htm
 
 =======================================================================
 
-MicFX 0.7.1 Beta  |  Windows 10/11 x64
+MicFX 0.7.2 Beta  |  Windows 10/11 x64
 BAHASA INDONESIA
 ================
 
@@ -134,7 +136,7 @@ Tutup versi lama lewat Settings > Exit MicFX. Cadangkan preset sebelum
 memperbarui aplikasi. MicFX memerlukan Microsoft Edge WebView2 Runtime.
 https://developer.microsoft.com/microsoft-edge/webview2/
 
-Output mikrofon virtual saat ini masih menggunakan VB-CABLE dari VB-Audio.
+Output mikrofon virtual bawaan masih menggunakan VB-CABLE dari VB-Audio.
   Ekstrak ZIP dan jalankan MicFX-Setup.exe. Untuk mikrofon virtual, centang
   "Virtual Microphone Driver - VB-CABLE by VB-Audio" di halaman Components.
   Lewati pilihan ini jika VB-CABLE standar sudah terpasang.
@@ -150,9 +152,11 @@ Output mikrofon virtual saat ini masih menggunakan VB-CABLE dari VB-Audio.
     Izinkan aplikasi desktop mengakses mikrofon.
   • Di MicFX, klik pemilih perangkat di kiri bawah dan pilih mikrofon
     fisik, misalnya mikrofon headset 3,5 mm. Biarkan Monitor mati dulu.
-  • Buka Settings > Audio Devices. Aktifkan Virtual Mic saat VB-CABLE
-    muncul. MicFX mengingat pilihan ini dan mengirim suara ke CABLE Input.
-  • Di Discord, Zoom, atau game, pilih CABLE Output sebagai mikrofon.
+  • Buka Settings > Audio Devices. Pilih Output Device > CABLE Input
+    dan aktifkan Virtual Mic. Untuk Voicemeeter atau Virtual Audio Cable,
+    pilih input virtualnya dan gunakan perangkat rekam pasangannya.
+    Pilihan disimpan. Pengiriman berhenti saat perangkat terputus.
+  • Untuk VB-CABLE, di Discord, Zoom, atau game pilih CABLE Output sebagai mikrofon.
     Di OBS, tambahkan sumber Audio Input Capture lalu pilih CABLE Output.
     Untuk mendengar suara aplikasi, tetap pilih headphone atau speaker.
 

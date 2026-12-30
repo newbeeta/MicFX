@@ -14,6 +14,7 @@ const names = factory.flat(),
     spectrum: true,
     input: "",
     output: "",
+    outputDevice: "vb",
     monitor: "",
     volume: 75,
     channel: 0,
@@ -382,15 +383,24 @@ function patchFor(f) {
     b: f.b,
   };
 }
+function outputChoices() {
+  const choices = [];
+  for (const key of ["vb", "micfx"]) {
+    const sink = device.output?.[key], source = device.input?.[key];
+    if (sink?.length === 1 && source?.length === 1)
+      choices.push({key, id:sink[0][0], label:key === "vb" ? "CABLE Input" : "MicFX Virtual Audio", name:source[0][1]});
+  }
+  for (const [id,label] of device.output?.virtual || [])
+    choices.push({key:id,id,label,name:""});
+  return choices;
+}
 function virtualRoute() {
-  const pair = k => device.output?.[k]?.length === 1 && device.input?.[k]?.length === 1;
-  const vb = pair("vb") && (!pair("micfx") || opts.output === "vb");
-  const key = vb ? "vb" : "micfx";
-  const paired = pair(key);
-  const enabled = paired && (opts.output === key || (!vb && opts.output === ""));
-  return {paired, key, label:vb ? "VB-CABLE" : "MicFX",
-    output:enabled ? device.output[key][0][0] : "",
-    name:paired ? device.input[key][0][1] : ""};
+  const choices = outputChoices();
+  const route = choices.find(c=>c.key === opts.outputDevice);
+  const on = ["on","vb","micfx"].includes(opts.output);
+  return {choices, on, paired:!!route, output:on && route ? route.id : "",
+          label:route?.label || (opts.outputDevice==="vb" ? "CABLE Input · Offline" : "Disconnected"),
+          name:route?.name || ""};
 }
 function config() {
   if (!ready) return;
@@ -481,6 +491,7 @@ function init(d) {
       for (const [k, v] of Object.entries(opts0)) {
         if (typeof o.opts?.[k] === typeof v) opts[k] = o.opts[k];
       }
+      if (!o.opts?.outputDevice && opts.output === "micfx") opts.outputDevice = "micfx";
       custom = (o.custom || []).map((a) => ({
         name: String(a.name).slice(0, 30),
         state: validate(a.state),

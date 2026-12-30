@@ -1563,7 +1563,7 @@ function hamburger() {
       "Info",
       () =>
         dialog(
-          "MicFX 0.7.1 beta",
+          "MicFX 0.7.2 beta",
           "Windows x64 · Rust · WASAPI · WebView2\nLocal processing. See NOTICE for licenses.",
           [["Close", () => {}]],
         ),
@@ -1617,13 +1617,18 @@ function drawSettings() {
   if (i === 0) {
     item(321, 313, "Input", "input");
     const route = virtualRoute();
-    text(321, 374, "Virtual Mic", 15);
-    const on = !!route.output;
-    text(498,374,route.paired ? route.label : "Driver unavailable",14,route.paired ? sky : mut);
-    toggle(699,369,on);
-    hit(495,351,242,35,tr("Send your microphone to other apps","Kirim suara mikrofon ke aplikasi lain"),()=>{
-      if (route.paired) set("output",on ? "off" : route.key);
-      else toast(tr("Install VB-CABLE and restart Windows","Pasang VB-CABLE lalu restart Windows"));
+    text(321,374,"Output Device",15);
+    field(498,351,238,34,clip(route.label,26),white,13.4);
+    hit(498,351,238,34,tr("Select a virtual playback device","Pilih perangkat pemutaran virtual")+" · "+route.label,()=>{
+      if (!route.choices.length) return toast(tr("No supported virtual device detected","Perangkat virtual belum terdeteksi"));
+      list(470,488,540,route.choices.map(c=>c.label),route.choices.findIndex(c=>c.key===opts.outputDevice),
+        j=>set("outputDevice",route.choices[j].key));
+    });
+    text(321,496,"Virtual Mic",15);
+    toggle(697,491,route.on);
+    hit(321,471,415,37,tr("Send microphone audio to Output Device","Kirim suara mikrofon ke Output Device"),()=>{
+      if (!route.paired && !route.on) return toast(tr("Choose an available output","Pilih output yang tersedia"));
+      set("output",route.on ? "off" : "on");
     });
     item(321, 435, "Input Channel", "channel", [
       "Auto",
@@ -1647,13 +1652,14 @@ function drawSettings() {
       false,
     );
     item(792, 435, "Monitor on Startup", "monitorBoot");
-    L(321, 475, 1205, 475);
-    const status = !route.paired ? tr("VB-CABLE not detected. You can still record and monitor.", "VB-CABLE belum terdeteksi. Rekam dan monitor tetap tersedia.")
-      : !on ? tr("Virtual microphone off", "Mikrofon virtual nonaktif")
+    L(321,533,1205,533);
+    const status = !route.paired ? tr("Output unavailable. Choose a virtual device or install VB-CABLE.", "Output tidak tersedia. Pilih perangkat virtual atau pasang VB-CABLE.")
+      : !route.on ? tr("Virtual microphone off", "Mikrofon virtual nonaktif")
       : !resolved(device.input,opts.input) ? tr("Choose a physical microphone", "Pilih mikrofon fisik")
-      : tr("Mic input in other apps · ", "Input mikrofon di aplikasi lain · ") + clip(route.name,49);
-    icon("Info",333,509,20,sky);
-    text(355,515,status,15,mut);
+      : route.name ? tr("Mic input in other apps · ", "Input mikrofon di aplikasi lain · ") + clip(route.name,49)
+      : tr("Choose the matching recording device in the receiving app.", "Pilih input yang sesuai di aplikasi tujuan.");
+    icon("Info",333,562,20,sky);
+    text(355,568,status,15,mut);
   }
   if (i === 1) {
     item(321, 315, "Audio Performance", "mode", [
