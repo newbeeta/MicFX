@@ -21,7 +21,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/Source-Available-555555" alt="Source available"></a>
   <img src="https://img.shields.io/badge/Built_with-Rust-087fea" alt="Built with Rust">
   <img src="https://img.shields.io/badge/Windows-10_%2F_11_x64-087fea" alt="Windows 10 and 11 x64">
-  <a href="https://github.com/newbeeta/MicFX/releases"><img src="https://img.shields.io/badge/v0.7.2-Beta-087fea" alt="Version 0.7.2 beta"></a>
+  <a href="https://github.com/newbeeta/MicFX/releases"><img src="https://img.shields.io/badge/Native-Preview_9-087fea" alt="Native Preview 9"></a>
 </p>
 
 MicFX processes your microphone locally using Rust and WASAPI. Start with **Deep Clear Voice**, run **Smart Calibration** or build a preset from scratch. Hold <kbd>]</kbd> while MicFX is focused to hear what the current panel changes.
@@ -32,14 +32,16 @@ The interface uses English control names. Choose English or Indonesian tooltips 
 
 ## Download
 
-**[MicFX 0.7.2 Beta for Windows x64](https://github.com/newbeeta/MicFX/releases/tag/v0.7.2)** · [All releases](https://github.com/newbeeta/MicFX/releases)
+**[MicFX Native Preview 9 for Windows x64](https://github.com/newbeeta/MicFX/releases/tag/native-preview-9)** · [All releases](https://github.com/newbeeta/MicFX/releases)
 
-**[Download Windows installer (.zip)](https://github.com/newbeeta/MicFX/releases/download/v0.7.2/MicFX-0.7.2-Setup.zip)**
+**[Download Windows installer (.zip)](https://github.com/newbeeta/MicFX/releases/download/native-preview-9/MicFX-Preview9-newbeeta-Setup.zip)**
+
+Native Preview 7 and later can update from **Settings → Help → Check for Updates**. Exit the old beta before opening the native app. They install separately.
 
 > [!IMPORTANT]
 > **The default virtual microphone output uses [VB-CABLE](https://vb-audio.com/Cable/), a third-party driver by VB-Audio.** Select the optional VB-CABLE component during setup to send processed audio to Discord, OBS or Zoom. Skip it if already installed or if you only record locally or monitor through headphones.
 
-MicFX requires [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). The beta app and installer are unsigned. Live Windows hardware testing is pending. The experimental MicFX driver is not included in the installer.
+The native preview uses egui. The native app and installer are unsigned. Live Windows hardware testing is pending. The experimental MicFX driver is not included in the installer.
 
 ## Getting started
 
@@ -64,7 +66,7 @@ VB-CABLE is a donationware, all participations are welcome. [Support VB-Audio](h
 | Smart Calibration | Measure room noise and two speaking levels in 20 seconds. Preview before applying. |
 | My Presets | Save a personal copy, export settings or import a .micfx file. A star marks edits. |
 
-Press **Ctrl + Shift + M** to toggle mute. Change the shortcut under **Settings → Shortcuts & Alerts**. Closing the window sends MicFX to the tray by default. Choose **Settings → Exit MicFX** to stop processing.
+Use **Ctrl + Alt + M** for mute, **Ctrl + Alt + N** for FX Power and **Ctrl + Alt + B** for monitoring. Change the shortcut under **Settings → Shortcuts & Alerts**. Closing the window sends MicFX to the tray by default. Choose **Settings → Exit MicFX** to stop processing.
 
 ## License
 
@@ -84,12 +86,14 @@ Nama kontrol tetap dalam bahasa Inggris. Pilih penjelasan berbahasa Indonesia me
 
 ### Unduh dan mulai
 
-**[Unduh installer Windows (.zip)](https://github.com/newbeeta/MicFX/releases/download/v0.7.2/MicFX-0.7.2-Setup.zip)**
+**[Unduh installer Windows (.zip)](https://github.com/newbeeta/MicFX/releases/download/native-preview-9/MicFX-Preview9-newbeeta-Setup.zip)**
+
+Mulai Native Preview 7, buka **Settings → Help → Check for Updates** untuk memperbarui aplikasi. Tutup Beta lama sebelum menjalankan versi native. Keduanya terpasang secara terpisah.
 
 > [!IMPORTANT]
 > **Output mikrofon virtual bawaan MicFX masih menggunakan [VB-CABLE](https://vb-audio.com/Cable/), driver pihak ketiga dari VB-Audio.** Centang VB-CABLE saat instalasi untuk mengirim suara ke Discord, OBS, atau Zoom. Lewati opsi ini kalau drivernya sudah terpasang atau kamu hanya ingin merekam dan mendengarkan suara lewat headphone.
 
-1. Ekstrak ZIP dan jalankan **MicFX-Setup.exe**. MicFX memerlukan [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+1. Ekstrak ZIP dan jalankan **MicFX-Setup.exe**. Versi native menggunakan egui.
 2. Pilih mikrofon fisik di kiri bawah. Pertahankan speaker yang biasa kamu gunakan sebagai perangkat pemutaran Windows.
 3. Mulai dari **Neutral**, lalu coba **Deep Clear Voice**. Klik tombol daya untuk membandingkan hasilnya dengan suara asli.
 4. Klik **Record** untuk merekam WAV. Untuk mendengar suara sendiri, gunakan headphone dengan volume rendah.
@@ -98,7 +102,7 @@ Nama kontrol tetap dalam bahasa Inggris. Pilih penjelasan berbahasa Indonesia me
 
 Kalau sudah memakai Voicemeeter atau Virtual Audio Cable, pilih input virtualnya di **Output Device** dan gunakan output pasangannya di aplikasi tujuan. MicFX mengingat pilihanmu dan menghentikan pengiriman jika perangkat terputus.
 
-Aplikasi dan installer beta belum ditandatangani secara digital. Pengujian langsung pada perangkat Windows masih diperlukan. Driver eksperimental MicFX tidak disertakan dalam installer.
+Aplikasi dan installer native belum ditandatangani secara digital. Pengujian langsung pada perangkat Windows masih diperlukan. Driver eksperimental MicFX tidak disertakan dalam installer.
 
 ### Kontrol suara
 
@@ -108,7 +112,7 @@ Aplikasi dan installer beta belum ditandatangani secara digital. Pengujian langs
 - **Smart Calibration** mengukur suara ruangan dan dua tingkat volume bicara selama 20 detik. Dengarkan hasilnya sebelum diterapkan.
 - **My Presets** menyediakan **Save New**, **Export**, dan **Import**. Bintang menandai perubahan yang belum disimpan.
 
-Tekan **Ctrl + Shift + M** untuk mute atau unmute. Ubah shortcut di **Settings → Shortcuts & Alerts**. Secara bawaan, tombol X menyembunyikan aplikasi ke tray. Pilih **Settings → Exit MicFX** untuk menghentikan pemrosesan.
+Gunakan **Ctrl + Alt + M** untuk mute, **Ctrl + Alt + N** untuk FX Power dan **Ctrl + Alt + B** untuk monitor. Ubah shortcut di **Settings → Shortcuts & Alerts**. Secara bawaan, tombol X menyembunyikan aplikasi ke tray. Pilih **Settings → Exit MicFX** untuk menghentikan pemrosesan.
 
 ### Lisensi
 
