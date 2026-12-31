@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id)
 const tabs=[
-['equalizer','Equalizer','Choose Vocal, Graphic or Parametric EQ. Drag a point to shape the frequencies you hear.','Pilih Vocal, Graphic, atau Parametric EQ. Geser titik untuk mengatur frekuensi suara.'],
+['vocal-eq','Equalizer','Choose Vocal, Graphic or Parametric EQ. Drag a point to shape the frequencies you hear.','Pilih Vocal, Graphic, atau Parametric EQ. Geser titik untuk mengatur frekuensi suara.'],
 ['tab1','Dynamics','Use the gate to quiet gaps between phrases and compression to even out loud and soft words.','Gunakan Gate untuk meredam jeda antarkalimat dan Compression untuk meratakan volume suara.'],
 ['profiles','Calibration','Pick a voice profile, then spend 20 seconds measuring room noise and two speaking levels.','Pilih profil suara, lalu ukur derau ruangan dan dua tingkat volume bicara selama 20 detik.'],
 ['outputs','Output','Send your voice to a virtual input and listen on separate headphones. Device names shown are examples.','Kirim suara ke input virtual dan dengarkan lewat headphone terpisah. Nama perangkat di sini hanya contoh.']]
@@ -52,7 +52,8 @@ if(requestedLanguage==='id'||requestedLanguage==='en') lang=+(requestedLanguage=
 function show(i){
  active=i
  const tab=tabs[i]
- $('screen').src=tab[0]+'.png'
+ $('screen').src=tab[0]+(i===0?'.webp':'.png')
+ $('full').href=$('screen').src
  $('screen').alt='MicFX · '+tab[1]
  $('caption').textContent=tab[2+lang]
  Array.from($('tabs').children).forEach((b,k)=>b.setAttribute('aria-pressed',String(k===i)))
