@@ -65,6 +65,8 @@ VB-CABLE is a donationware, all participations are welcome. [Support VB-Audio](h
 | Smart Calibration | Measure room noise and two speaking levels in 20 seconds. Preview before applying. |
 | My Presets | Save a personal copy, export settings or import a .micfx file. A star marks edits. |
 
+In **Restoration → Noise Control**, choose **AI Gaming** for fast response or **AI Quality** for stronger noise suppression. You can set **Ultra Low Latency** separately in **Settings → Performance**. If audio breaks up, try **Low Latency**.
+
 Use **Ctrl + Alt + M** for mute, **Ctrl + Alt + N** for FX Power and **Ctrl + Alt + B** for monitoring. Change the shortcut under **Settings → Shortcuts & Alerts**. Closing the window sends MicFX to the tray by default. Choose **Settings → Exit MicFX** to stop processing.
 
 ## License
@@ -110,6 +112,8 @@ Aplikasi dan installer native belum ditandatangani secara digital. Pengujian lan
 - **Enhancement**, **Space**, dan **Voice FX** mengatur karakter suara dan suasana ruang.
 - **Smart Calibration** mengukur suara ruangan dan dua tingkat volume bicara selama 20 detik. Dengarkan hasilnya sebelum diterapkan.
 - **My Presets** menyediakan **Save New**, **Export**, dan **Import**. Bintang menandai perubahan yang belum disimpan.
+
+Di **Restoration → Noise Control**, pilih **AI Gaming** untuk respons cepat atau **AI Quality** untuk meredam derau lebih kuat. Atur **Ultra Low Latency** secara terpisah di **Settings → Performance**. Jika audio patah-patah, coba **Low Latency**.
 
 Gunakan **Ctrl + Alt + M** untuk mute, **Ctrl + Alt + N** untuk FX Power dan **Ctrl + Alt + B** untuk monitor. Ubah shortcut di **Settings → Shortcuts & Alerts**. Secara bawaan, tombol X menyembunyikan aplikasi ke tray. Pilih **Settings → Exit MicFX** untuk menghentikan pemrosesan.
 
