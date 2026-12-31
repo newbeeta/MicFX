@@ -1,9 +1,9 @@
 const $=id=>document.getElementById(id)
 const tabs=[
-['vocal-eq','Equalizer','Choose Vocal, Graphic or Parametric EQ. Drag a point to shape the frequencies you hear.','Pilih Vocal, Graphic, atau Parametric EQ. Geser titik untuk mengatur frekuensi suara.'],
-['tab1','Dynamics','Use the gate to quiet gaps between phrases and compression to even out loud and soft words.','Gunakan Gate untuk meredam jeda antarkalimat dan Compression untuk meratakan volume suara.'],
-['profiles','Calibration','Pick a voice profile, then spend 20 seconds measuring room noise and two speaking levels.','Pilih profil suara, lalu ukur derau ruangan dan dua tingkat volume bicara selama 20 detik.'],
-['outputs','Output','Send your voice to a virtual input and listen on separate headphones. Device names shown are examples.','Kirim suara ke input virtual dan dengarkan lewat headphone terpisah. Nama perangkat di sini hanya contoh.']]
+['performance','Low Latency','At 48 kHz, MicFX estimated 29.7 ms of latency on this setup. Your devices and effects affect the estimate. Virtual cables and voice apps can add delay.','Pada perangkat ini, MicFX memperkirakan latensi 29,7 ms di 48 kHz. Hasil bergantung pada perangkat dan efek. Kabel virtual dan aplikasi obrolan bisa menambah jeda.'],
+['eq','Equalizer','Shape your voice with Vocal EQ, Graphic or Parametric controls. Switch between A and B to compare two settings.','Atur karakter suara dengan Vocal EQ, Graphic, atau Parametric. Gunakan A dan B untuk membandingkan dua pengaturan.'],
+['enhancement','Enhancement','Blend in Tube Saturation for warmth and use Vocal Presence to help speech stand out.','Tambahkan kehangatan dengan Tube Saturation dan gunakan Vocal Presence agar ucapan lebih menonjol.'],
+['calibration','Calibration','Choose a voice profile, then let Smart Calibration listen to your room and voice for 20 seconds. Preview the result before saving.','Pilih profil suara, lalu biarkan Smart Calibration mengukur suara ruangan dan suaramu selama 20 detik. Dengarkan hasilnya sebelum menyimpan.']]
 const faq=[
 ['How do I use MicFX?','Bagaimana cara menggunakan MicFX?',
 '<b>1. Choose your microphone.</b> Select your physical mic at the bottom left. Speak and check that the waveform moves.<br><br><b>2. Shape your voice.</b> Unmute the mic, turn on FX Power and try Natural Clean. For a personalized setup, open Smart Calibration and follow the prompts for 20 seconds.<br><br><b>3. Listen or record.</b> Choose headphones under Settings → Audio Devices → Monitor Device, then click the headphone icon. To test a recording, click the red button, speak and click again to stop. Find the WAV file under Settings → Recording → Recording Location.',
@@ -52,7 +52,7 @@ if(requestedLanguage==='id'||requestedLanguage==='en') lang=+(requestedLanguage=
 function show(i){
  active=i
  const tab=tabs[i]
- $('screen').src=tab[0]+(i===0?'.webp':'.png')
+ $('screen').src='app-'+tab[0]+'.webp'
  $('full').href=$('screen').src
  $('screen').alt='MicFX · '+tab[1]
  $('caption').textContent=tab[2+lang]
