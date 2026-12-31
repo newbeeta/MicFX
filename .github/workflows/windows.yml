@@ -54,6 +54,9 @@ jobs:
       contents: write
     concurrency: micfx-native-preview-20
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Publish the tested Windows package
         env:
           GH_TOKEN: ${{ github.token }}
@@ -61,15 +64,19 @@ jobs:
         run: |
           set -euo pipefail
           tag=native-preview-20
-          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          version=$(awk -F'"' '/^!define VERSION / {print $2}' setup.nsi)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$tag" == "native-preview-${version##*.}" ]]
+          title="Mic FX $version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --title "$title"
+            exit 0
+          fi
           gh api "repos/$GH_REPO/git/blobs/4e78117173466f034852f90d123795cfbf1ba2c7" --jq .content | base64 -d > MicFX-Installer.exe
           echo '8f7e0f573bd213cd49dea084b11724cb574b0dc343f6425df15c0ad6cb64526d  MicFX-Installer.exe' > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           cp MicFX-Installer.exe MicFX-Setup.exe
           sha256sum MicFX-Setup.exe >> SHA256SUMS.txt
-          version="1.0 Beta"
-          build="${tag#native-preview-}"
-          title="MicFX $version · Build $build"
           gh release create "$tag" --target "$GITHUB_SHA" --latest --title "$title" \
             --notes "$title for Windows 10/11 x64. Close MicFX before installing. The installer is unsigned. VB-CABLE is optional. [FAQ](https://micfx.pages.dev/#faq)" \
             MicFX-Installer.exe 'MicFX-Setup.exe#Compatibility update' SHA256SUMS.txt

@@ -1,7 +1,7 @@
 <p align="center">
   <img src="docs/micfx.png" alt="MicFX waveform logo" width="96" height="96">
 </p>
-<h1 align="center">MicFX 1.0 Beta</h1>
+<h1 align="center">Mic FX 0.7.2.20</h1>
 
 <p align="center">
   <strong>Real-time microphone effects for Windows</strong><br>
@@ -30,11 +30,11 @@ The interface uses English control names. Choose English or Indonesian tooltips 
 
 ## Download
 
-**[MicFX 1.0 Beta · Build 20 for Windows x64](https://github.com/newbeeta/MicFX/releases/latest)** · [All releases](https://github.com/newbeeta/MicFX/releases)
+**[Mic FX 0.7.2.20 for Windows x64](https://github.com/newbeeta/MicFX/releases/latest)** · [All releases](https://github.com/newbeeta/MicFX/releases)
 
 **[Download Windows installer (.exe)](https://github.com/newbeeta/MicFX/releases/latest/download/MicFX-Installer.exe)**
 
-Check for updates in **Settings → Help → Check for Updates**. Close MicFX before installing. Build 20 appears as 0.7.2.20 in Windows setup.
+Check for updates in **Settings → Help → Check for Updates**. Close MicFX before installing.
 
 > [!IMPORTANT]
 > **The default virtual microphone output uses [VB-CABLE](https://vb-audio.com/Cable/), a third-party driver by VB-Audio.** Select the optional VB-CABLE component during setup to send processed audio to Discord, OBS or Zoom. Skip it if already installed or if you only record locally or monitor through headphones.
