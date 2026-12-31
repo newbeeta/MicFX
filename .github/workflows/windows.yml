@@ -67,15 +67,38 @@ jobs:
           sha256sum -c SHA256SUMS.txt
           cp MicFX-Installer.exe MicFX-Setup.exe
           sha256sum MicFX-Setup.exe >> SHA256SUMS.txt
-          gh release create "$tag" --target "$GITHUB_SHA" --latest --title 'MicFX' \
-            --notes 'Download [MicFX-Installer.exe](https://github.com/newbeeta/MicFX/releases/download/native-preview-20/MicFX-Installer.exe) for Windows 10/11 x64. Close MicFX before installing. The setup screen shows the version. This installer is unsigned. Select VB-CABLE only if you need a virtual microphone and do not have the driver installed. The compatibility download is identical and supports older updaters.
-
-          Unduh MicFX-Installer.exe untuk Windows 10/11 x64. Tutup MicFX sebelum memasang. Versi tertera di layar awal setup. Installer belum ditandatangani secara digital. Pilih VB-CABLE jika kamu memerlukan mikrofon virtual dan belum memasang drivernya. File kompatibilitas berisi installer yang sama untuk pembaruan dari versi lama.
-
-          This release adds AI Gaming and AI Quality in Noise Control, WAV recovery and clearer microphone and effects status in the system tray.
-
-          Rilis ini menambahkan AI Gaming dan AI Quality di Noise Control, pemulihan rekaman WAV, serta status mikrofon dan efek di system tray.
-
-          [FAQ](https://micfx.pages.dev/#faq)' \
+          version="1.0 Beta"
+          build="${tag#native-preview-}"
+          title="MicFX $version · Build $build"
+          gh release create "$tag" --target "$GITHUB_SHA" --latest --title "$title" \
+            --notes "$title for Windows 10/11 x64. Close MicFX before installing. The installer is unsigned. VB-CABLE is optional. [FAQ](https://micfx.pages.dev/#faq)" \
             MicFX-Installer.exe 'MicFX-Setup.exe#Compatibility update' SHA256SUMS.txt
-          gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[] | [.name,.size,.digest] | @tsv'
+
+  release-text:
+    if: github.repository == 'newbeeta/MicFX' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.head_commit.message == 'MicFX 1.0 Beta - publish English guides and versioned release notes'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Update release titles and English notes without changing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release edit native-preview-20 --title 'MicFX 1.0 Beta · Build 20' --notes 'Download [MicFX-Installer.exe](https://github.com/newbeeta/MicFX/releases/download/native-preview-20/MicFX-Installer.exe) for Windows 10/11 x64. Setup displays the internal version 0.7.2.20.
+
+          ### What changed
+          - Choose AI Gaming or AI Quality in Restoration → Noise Control.
+          - Try Ultra Low Latency in Settings → Performance.
+          - Check microphone and effects status from the system tray.
+          - Recover interrupted WAV recordings in Settings → Recording.
+
+          Close MicFX before installing. The installer is unsigned. Select VB-CABLE only if you need a virtual microphone and have not already installed it. The compatibility download supports older updaters.
+
+          [FAQ](https://micfx.pages.dev/#faq)'
+          gh release edit native-preview-10 --title 'MicFX 0.7.2.10 · Native Preview 10' --notes 'Download [MicFX-Installer.exe](https://github.com/newbeeta/MicFX/releases/download/native-preview-10/MicFX-Installer.exe) for Windows 10/11 x64. Close MicFX before installing. This installer is unsigned. VB-CABLE is optional. The compatibility download supports older updaters. [FAQ](https://micfx.pages.dev/#faq)'
+          gh release edit native-preview-9 --notes 'Windows 10/11 x64. Download the ZIP and run MicFX-Setup.exe. Close MicFX first. This unsigned preview installs separately from the WebView2 beta. VB-CABLE is optional. Select CABLE Input in MicFX and CABLE Output in Discord or OBS.
+
+          Preview 9 puts personal presets first, separates the unsaved changes dialog, fixes notification muting and handles global shortcuts in the tray. Physical Windows tray testing is still pending. [FAQ](https://micfx.pages.dev/#faq)'
+          gh release edit v0.7.2 --notes 'Unsigned beta for Windows 10/11 x64. Requires WebView2 Runtime. Extract the ZIP before use. Choose Output Device in Settings > Audio Devices. The default virtual microphone route uses VB-CABLE by VB-Audio (www.vb-cable.com). Select it during setup for Discord, OBS or Zoom. Recording and headphone monitoring work without it. VB-CABLE is donationware. Windows hardware testing is still pending.'
