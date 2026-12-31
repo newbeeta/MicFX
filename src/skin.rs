@@ -152,8 +152,22 @@ impl Canvas<'_> {
         powered: bool,
         centered: bool,
     ) {
-        if selected {
-            self.rect(area, 10, overlay(22));
+        let hover = !self.disabled && self.ui.rect_contains_pointer(area);
+        let f = self.ui.ctx().animate_bool_with_time(
+            Id::new((
+                "tab_hover",
+                area.left().round() as i32,
+                area.top().round() as i32,
+            )),
+            hover,
+            0.1,
+        );
+        if selected || f > 0. {
+            self.rect(
+                area,
+                9,
+                overlay(if selected { 22 } else { (13. * f) as u8 }),
+            );
         }
         let (x, align) = if centered {
             (area.center().x, Align2::CENTER_CENTER)
@@ -215,7 +229,7 @@ impl Canvas<'_> {
         }
         if self
             .ui
-            .input(|i| !i.pointer.any_down() && i.time - start >= 0.49)
+            .input(|i| !i.pointer.any_down() && i.time - start >= 0.5)
         {
             let font = FontId::new(12., FontFamily::Name("regular".into()));
             let mut job =
@@ -247,8 +261,26 @@ impl Canvas<'_> {
         rect
     }
     pub fn field(&mut self, a: Rect, t: &str) -> bool {
-        self.rect(a, 5, K);
-        self.p().rect_stroke(a, 5, (1., L), StrokeKind::Inside);
+        let hover = !self.disabled && self.ui.rect_contains_pointer(a);
+        let fade = self.ui.ctx().animate_bool_with_time(
+            self.ui.next_auto_id().with("field_hover"),
+            hover,
+            0.10,
+        );
+        self.rect(a, 8, K);
+        self.p().rect_stroke(
+            a,
+            8,
+            (
+                1.,
+                C::from_rgb(
+                    62 + (26. * fade) as u8,
+                    65 + (76. * fade) as u8,
+                    78 + (144. * fade) as u8,
+                ),
+            ),
+            StrokeKind::Inside,
+        );
         self.fit(
             a.left() + 10.,
             a.center().y + 5.,
@@ -263,7 +295,17 @@ impl Canvas<'_> {
     pub fn toggle(&mut self, x: f32, y: f32, t: &str, v: bool) -> bool {
         self.text(x, y + 5., t, 15., W);
         self.rect(r(x + 345., y - 10., 37., 20.), 10, if v { B } else { L });
-        self.dot(x + 355. + if v { 17. } else { 0. }, y, 7., W);
+        self.dot(
+            x + 355.
+                + 17.
+                    * self
+                        .ui
+                        .ctx()
+                        .animate_bool_with_time(Id::new(("switch", t)), v, 0.12),
+            y,
+            7.,
+            W,
+        );
         self.click(r(x, y - 16., 385., 32.), t)
     }
 }

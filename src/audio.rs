@@ -12,11 +12,15 @@ use std::{
 use windows::{
     core::{Result, HSTRING},
     Win32::{
-        Devices::FunctionDiscovery::{PKEY_Device_FriendlyName,PKEY_DeviceInterface_FriendlyName}, Media::Audio::*, System::Com::*,
+        Devices::FunctionDiscovery::{PKEY_DeviceInterface_FriendlyName, PKEY_Device_FriendlyName},
+        Media::Audio::*,
+        System::Com::*,
     },
 };
 
 use crate::is_virtual_bus;
+// Avoid accumulating waveform data while Windows suspends tray redraws.
+pub static METER_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 unsafe fn list(e: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<Value> {
     let devices = e.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
@@ -42,32 +46,43 @@ unsafe fn list(e: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<Value> {
                     .and_then(|s| s.GetValue(&PKEY_Device_FriendlyName))
                     .map(|p| p.to_string())
                     .unwrap_or_else(|_| uid.clone());
-                let adapter=d.OpenPropertyStore(STGM_READ)
+                let adapter = d
+                    .OpenPropertyStore(STGM_READ)
                     .and_then(|s| s.GetValue(&PKEY_DeviceInterface_FriendlyName))
-                    .map(|p|p.to_string()).unwrap_or_default();
+                    .map(|p| p.to_string())
+                    .unwrap_or_default();
                 // Keep both halves of our adapter out of the mic and monitor menus.
                 if adapter.eq_ignore_ascii_case("VB-Audio Virtual Cable")
-                    || name.ends_with("(VB-Audio Virtual Cable)") {
+                    || name.ends_with("(VB-Audio Virtual Cable)")
+                {
                     // The base cable also exposes a 16-channel playback device.
                     // Never feed it or use the cable as the source or monitor.
                     if flow == eCapture || name.to_ascii_lowercase().starts_with("cable input") {
-                        vb.push(json!([uid,name]));
+                        vb.push(json!([uid, name]));
                     }
                 } else if adapter.eq_ignore_ascii_case("MicFX Virtual Audio")
-                    || name.ends_with("(MicFX Virtual Audio)") {
-                    micfx.push(json!([uid,name]));
+                    || name.ends_with("(MicFX Virtual Audio)")
+                {
+                    micfx.push(json!([uid, name]));
                 } else if is_virtual_bus(&adapter, &name) {
                     if flow == eRender {
                         virtual_sinks.push(json!([uid, name]));
                     }
-                } else { rows.push(json!([uid,name])) }
+                } else {
+                    rows.push(json!([uid, name]))
+                }
             }
         }
     }
-    let default_id = if rows.iter().any(|r| r[0]==def) {def} else {String::new()};
+    let default_id = if rows.iter().any(|r| r[0] == def) {
+        def
+    } else {
+        String::new()
+    };
     Ok(json!({"def":default_id,"list":rows,"micfx":micfx,"vb":vb,"virtual":virtual_sinks}))
 }
 struct Capture {
+    started: bool,
     _c: IAudioClient,
     s: IAudioCaptureClient,
     ch: usize,
@@ -83,6 +98,7 @@ unsafe fn open(
     e: &IMMDeviceEnumerator,
     id: &str,
     input: bool,
+    low_latency: bool,
     buffer: u32,
 ) -> Result<(IAudioClient, usize)> {
     let d = e.GetDevice(&HSTRING::from(id))?;
@@ -103,6 +119,33 @@ unsafe fn open(
         wBitsPerSample: 32,
         cbSize: 0,
     };
+    // Try a short device-supported period on a separate client. Keep the
+    // normal conversion path intact for endpoints locked to another format.
+    if low_latency {
+        use windows::core::Interface;
+        if let Ok(low) = d.Activate::<IAudioClient3>(CLSCTX_ALL, None) {
+            let (mut def, mut step, mut min, mut max) = (0, 0, 0, 0);
+            if low
+                .GetSharedModeEnginePeriod(&fmt, &mut def, &mut step, &mut min, &mut max)
+                .is_ok()
+                && step > 0
+                && min <= max
+            {
+                let period = if buffer == 128 && min > 0 {
+                    min
+                } else {
+                    (240u32.div_ceil(step) * step).clamp(min, max)
+                };
+                if period <= def
+                    && low
+                        .InitializeSharedAudioStream(0, period, &fmt, None)
+                        .is_ok()
+                {
+                    return Ok((low.cast()?, channels as usize));
+                }
+            }
+        }
+    }
     let flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
     let mut dur = buffer as i64 * 10_000_000 / 48000;
     if buffer == 0 {
@@ -114,13 +157,23 @@ unsafe fn open(
     Ok((c, channels as usize))
 }
 impl Capture {
-    unsafe fn new(e: &IMMDeviceEnumerator, id: &str, buffer: u32) -> Result<Self> {
-        let (c, ch) = open(e, id, true, buffer)?;
+    unsafe fn new(
+        e: &IMMDeviceEnumerator,
+        id: &str,
+        low_latency: bool,
+        buffer: u32,
+    ) -> Result<Self> {
+        let (c, ch) = open(e, id, true, low_latency, buffer)?;
         let s = c.GetService()?;
         c.Start()?;
-        Ok(Self { _c: c, s, ch })
+        Ok(Self {
+            started: false,
+            _c: c,
+            s,
+            ch,
+        })
     }
-    unsafe fn read(&self, channel: usize, out: &mut Vec<f32>) -> Result<()> {
+    unsafe fn read(&mut self, channel: usize, out: &mut Vec<f32>, drops: &mut u64) -> Result<()> {
         out.clear();
         for _ in 0..10 {
             if self.s.GetNextPacketSize()? == 0 {
@@ -128,7 +181,11 @@ impl Capture {
             }
             let (mut p, mut n, mut flags) = (std::ptr::null_mut(), 0, 0);
             self.s.GetBuffer(&mut p, &mut n, &mut flags, None, None)?;
+            if self.started && flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY.0 as u32 != 0 {
+                *drops += 1;
+            }
             if n > 0 {
+                self.started = true;
                 if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || p.is_null() {
                     out.resize(out.len() + n as usize, 0.)
                 } else {
@@ -148,8 +205,8 @@ impl Capture {
     }
 }
 impl Render {
-    unsafe fn new(e: &IMMDeviceEnumerator, id: &str, b: u32) -> Result<Self> {
-        let (c, _) = open(e, id, false, b)?;
+    unsafe fn new(e: &IMMDeviceEnumerator, id: &str, low_latency: bool, b: u32) -> Result<Self> {
+        let (c, _) = open(e, id, false, low_latency, b)?;
         let s = c.GetService()?;
         let size = c.GetBufferSize()?;
         Ok(Self {
@@ -203,22 +260,45 @@ struct Config {
     fx: bool,
     volume: f32,
     channel: usize,
+    low_latency: bool,
     buffer: u32,
 }
 pub enum Command {
     Config(Value),
     Sample(Value),
-    Record(PathBuf, u16,u32),
+    Record(PathBuf, u16, u32),
     Stop,
     Quit,
 }
 enum WriteJob {
-    Start(PathBuf, u16,u32),
+    Start(PathBuf, u16, u32),
     Write(Vec<Stereo>),
     Stop,
 }
-pub fn spawn(ui: Sender<Value>) -> (Sender<Command>, thread::JoinHandle<()>) {
+#[derive(Clone)]
+struct Events(Sender<Value>, usize);
+impl Events {
+    fn send(&self, event: Value) -> std::result::Result<(), mpsc::SendError<Value>> {
+        let wake = matches!(
+            event["event"].as_str(),
+            Some("channels" | "devices" | "rec" | "lost")
+        );
+        self.0.send(event)?;
+        if wake {
+            use windows::Win32::{
+                Foundation::{HWND, LPARAM, WPARAM},
+                UI::WindowsAndMessaging::{PostMessageW, WM_PAINT},
+            };
+            unsafe {
+                let _ = PostMessageW(HWND(self.1 as _), WM_PAINT, WPARAM(0), LPARAM(0));
+            }
+        }
+        Ok(())
+    }
+}
+pub fn spawn(ui: Sender<Value>, hwnd: usize) -> (Sender<Command>, thread::JoinHandle<()>) {
     let (tx, rx) = mpsc::channel();
+    let ui = Events(ui, hwnd);
     let u = ui.clone();
     thread::spawn(move || unsafe {
         if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
@@ -237,7 +317,7 @@ pub fn spawn(ui: Sender<Value>) -> (Sender<Command>, thread::JoinHandle<()>) {
                     }
                 }
             }
-            thread::sleep(Duration::from_millis(1800))
+            thread::sleep(Duration::from_millis(900))
         }
     });
     let join = thread::Builder::new()
@@ -250,7 +330,7 @@ pub fn spawn(ui: Sender<Value>) -> (Sender<Command>, thread::JoinHandle<()>) {
         .unwrap();
     (tx, join)
 }
-unsafe fn worker(rx: Receiver<Command>, ui: Sender<Value>) -> Result<()> {
+unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
     CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
     let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
     let (send, recv) = mpsc::sync_channel(200);
@@ -291,10 +371,13 @@ unsafe fn worker(rx: Receiver<Command>, ui: Sender<Value>) -> Result<()> {
         volume: 0.75,
         channel: 0,
         patch: Patch::default(),
+        low_latency: false,
         buffer: 1024,
     };
     let mut engine = Box::new(Engine::new());
+    let mut guard = PeakGuard(1.);
     let mut fade = crate::Transition::new();
+    let mut drops = 0u64;
     let mut capture: Option<Capture> = None;
     let mut sink: [Option<Render>; 2] = [None, None];
     let mut keys = [String::new(), String::new()];
@@ -331,16 +414,21 @@ unsafe fn worker(rx: Receiver<Command>, ui: Sender<Value>) -> Result<()> {
                         clip.clear();
                         clip.reserve(960000);
                         collecting = true;
-                    } else if let Some(from)=data["retry"].as_u64(){
- if !cfg.mute && !rec && [0,240000,720000].contains(&from) && from as usize<=clip.len(){
- clip.truncate(from as usize);collecting=true;
- }
- } else if data.is_object() && !cfg.mute && clip.len() == 960000 {
+                    } else if let Some(from) = data["retry"].as_u64() {
+                        if !cfg.mute
+                            && !rec
+                            && [0, 240000, 720000].contains(&from)
+                            && from as usize <= clip.len()
+                        {
+                            clip.truncate(from as usize);
+                            collecting = true;
+                        }
+                    } else if data.is_object() && !cfg.mute && clip.len() == 960000 {
                         if cfg.monitor.is_empty() || cfg.monitor == cfg.output {
                             msg("Select a separate monitor device.".into());
                             continue;
                         }
-                        match Render::new(&e, &cfg.monitor, cfg.buffer) {
+                        match Render::new(&e, &cfg.monitor, cfg.low_latency, cfg.buffer) {
                             Ok(out) => {
                                 let fx = serde_json::from_value::<Patch>(data["patch"].clone())
                                     .ok()
@@ -365,7 +453,10 @@ unsafe fn worker(rx: Receiver<Command>, ui: Sender<Value>) -> Result<()> {
                         if c.buffer != 0 {
                             c.buffer = c.buffer.clamp(128, 4096);
                         }
-                        if c.input != cfg.input || c.buffer != cfg.buffer {
+                        if c.input != cfg.input
+                            || c.buffer != cfg.buffer
+                            || c.low_latency != cfg.low_latency
+                        {
                             capture = None;
                             sink = [None, None];
                             retry = Instant::now();
@@ -433,12 +524,17 @@ unsafe fn worker(rx: Receiver<Command>, ui: Sender<Value>) -> Result<()> {
             }
         }
         if Instant::now() >= retry {
-            retry = Instant::now() + Duration::from_secs(3);
+            retry = Instant::now() + Duration::from_millis(1000);
             let mut issues = String::new();
             if capture.is_none() && !cfg.input.is_empty() {
-                match Capture::new(&e, &cfg.input, cfg.buffer) {
+                match Capture::new(&e, &cfg.input, cfg.low_latency, cfg.buffer) {
                     Ok(d) => {
                         let _ = ui.send(json!({"event":"channels","n":d.ch}));
+                        last_sample = Instant::now();
+                        guard = PeakGuard(1.);
+                        fade.remaining = 0;
+                        engine = Box::new(Engine::new());
+                        engine.configure(&cfg.patch);
                         capture = Some(d)
                     }
                     Err(err) => issues.push_str(&format!("Mic: {err} ")),
@@ -447,7 +543,7 @@ unsafe fn worker(rx: Receiver<Command>, ui: Sender<Value>) -> Result<()> {
             if capture.is_some() {
                 for i in 0..2 {
                     if !keys[i].is_empty() && sink[i].is_none() {
-                        match Render::new(&e, &keys[i], cfg.buffer) {
+                        match Render::new(&e, &keys[i], cfg.low_latency, cfg.buffer) {
                             Ok(d) => sink[i] = Some(d),
                             Err(err) => issues.push_str(&format!("Output: {err} ")),
                         }
@@ -464,9 +560,15 @@ unsafe fn worker(rx: Receiver<Command>, ui: Sender<Value>) -> Result<()> {
         let work = Instant::now();
         input.clear();
         bus.clear();
-        if let Some(c) = &capture {
-            if let Err(err) = c.read(cfg.channel, &mut input) {
+        if let Some(c) = &mut capture {
+            if let Err(err) = c.read(cfg.channel, &mut input, &mut drops) {
                 capture = None;
+                sink = [None, None];
+                collecting = false;
+                preview = None;
+                clip.clear();
+                let _ = ui.send(json!({"event":"lost"}));
+                retry = Instant::now();
                 msg(format!("Mic: {err}"));
                 if rec {
                     rec = false;
@@ -482,6 +584,17 @@ unsafe fn worker(rx: Receiver<Command>, ui: Sender<Value>) -> Result<()> {
             let _ = send.send(WriteJob::Stop);
             rec = false;
             msg("No capture data. Recording stopped.".into());
+        }
+        if capture.is_some() && last_sample.elapsed() >= Duration::from_secs(2) {
+            capture = None;
+            sink = [None, None];
+            collecting = false;
+            preview = None;
+            clip.clear();
+            let _ = ui.send(json!({"event":"lost"}));
+            retry = Instant::now();
+            msg("Microphone stalled. Reconnecting…".into());
+            continue;
         }
         if collecting {
             clip.extend(input.iter().copied().take(960000 - clip.len()));
@@ -510,8 +623,9 @@ unsafe fn worker(rx: Receiver<Command>, ui: Sender<Value>) -> Result<()> {
         for &x in &input {
             let y = crate::process(&mut engine, x, cfg.fx, cfg.mute);
             let y = if cfg.fx && !cfg.mute {
-                fade.mix(x, y)
+                guard.apply(fade.mix(x, y))
             } else {
+                guard.0 = 1.;
                 y
             };
             peak = peak.max(x.abs());
@@ -543,24 +657,26 @@ unsafe fn worker(rx: Receiver<Command>, ui: Sender<Value>) -> Result<()> {
         busy += work.elapsed().as_secs_f32();
         if last.elapsed().as_millis() >= 44 {
             let _ = meter.add_frames_f32(&stats);
-            let mut wave = vec![];
-            let mut max = 0f32;
-            for r in stats.chunks(20) {
-                let a = r
-                    .iter()
-                    .copied()
-                    .max_by(|x, y| x.abs().total_cmp(&y.abs()))
-                    .unwrap_or_default();
-                wave.push((a * 2048.) as i32);
-                max = max.max(a.abs())
+            if !METER_PENDING.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                let mut wave = vec![];
+                let mut max = 0f32;
+                for r in stats.chunks(20) {
+                    let a = r
+                        .iter()
+                        .copied()
+                        .max_by(|x, y| x.abs().total_cmp(&y.abs()))
+                        .unwrap_or_default();
+                    wave.push((a * 2048.) as i32);
+                    max = max.max(a.abs())
+                }
+                let rms = (sum / (count.max(1) as f64)).sqrt();
+                let rms_out =
+                    (stats.iter().map(|x| x * x).sum::<f32>() / stats.len().max(1) as f32).sqrt();
+                vu_out += 0.32 * (rms_out - vu_out);
+                vu_in += 0.32 * (rms as f32 - vu_in);
+                let fft = spectrum(&stats);
+                let _=ui.send(json!({"event":"meter","dropouts":drops,"capturing":capture.is_some(),"virtualReady":sink[0].is_some(),"monitorReady":sink[1].is_some(),"protected":guard.0<0.995,"effectsMs":if cfg.fx{engine.latency as f32/48.}else{0.},"frames":clip.len(),"fft":fft,"vu":[db(vu_in)+18.,db(vu_out)+18.],"wave":wave,"raw":peak,"peak":max,"rms":rms,"gr":if cfg.fx&&!cfg.mute{engine.gr}else{0.},"busy":busy/last.elapsed().as_secs_f32()*100.,"lat":(capture.as_ref().and_then(|c|c._c.GetBufferSize().ok()).unwrap_or(cfg.buffer)as usize+sink.iter().flatten().map(|s|s.size as usize+s.q.len()).max().unwrap_or(0)+if cfg.fx{engine.latency}else{0})as f32/48.,"m":meter.loudness_momentary().unwrap_or(-100.).max(-100.),"i":meter.loudness_global().unwrap_or(-100.).max(-100.)}));
             }
-            let rms = (sum / (count.max(1) as f64)).sqrt();
-            let rms_out =
-                (stats.iter().map(|x| x * x).sum::<f32>() / stats.len().max(1) as f32).sqrt();
-            vu_out += 0.32 * (rms_out - vu_out);
-            vu_in += 0.32 * (rms as f32 - vu_in);
-            let fft = spectrum(&stats);
-            let _=ui.send(json!({"event":"meter","frames":clip.len(),"fft":fft,"vu":[db(vu_in)+18.,db(vu_out)+18.],"wave":wave,"raw":peak,"peak":max,"rms":rms,"gr":if cfg.fx&&!cfg.mute{engine.gr}else{0.},"busy":busy/last.elapsed().as_secs_f32()*100.,"lat":(capture.as_ref().and_then(|c|c._c.GetBufferSize().ok()).unwrap_or(cfg.buffer)as usize+sink.iter().flatten().map(|s|s.size as usize).max().unwrap_or(0)+if cfg.fx{engine.latency}else{0})as f32/48.,"m":meter.loudness_momentary().unwrap_or(-100.).max(-100.),"i":meter.loudness_global().unwrap_or(-100.).max(-100.)}));
             peak = 0.;
             sum = 0.;
             count = 0;

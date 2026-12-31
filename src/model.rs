@@ -12,7 +12,34 @@ pub fn list(v: &V) -> &[V] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 pub fn data() -> V {
-    serde_json::from_str(include_str!("../assets/native.json")).unwrap()
+    let mut d: V = serde_json::from_str(include_str!("../assets/native.json")).unwrap();
+    for i in 0..list(&d["names"]).len() {
+        match st(&d["names"][i]) {
+            "Gaming Clear" | "Streaming" | "Voice Chat" => set_noise(&mut d["presets"][i], 1),
+            "Deep Clear Voice" | "Podcast Warm" | "Professional VO" => {
+                set_noise(&mut d["presets"][i], 2)
+            }
+            _ => (),
+        }
+    }
+    d
+}
+pub fn noise(f: &V) -> usize {
+    if f["types"]["20"] != 7 {
+        0
+    } else if f["aiGaming"] == true {
+        1
+    } else {
+        2
+    }
+}
+pub fn set_noise(f: &mut V, mode: usize) {
+    f["types"]["20"] = json!(if mode == 0 { 6 } else { 7 });
+    if mode == 1 {
+        f["aiGaming"] = json!(true);
+    } else if let Some(obj) = f.as_object_mut() {
+        obj.remove("aiGaming");
+    }
 }
 pub fn patch(d: &V, f: &V, bypass: [bool; 6]) -> V {
     let mut a = json!({});
@@ -70,7 +97,7 @@ pub fn patch(d: &V, f: &V, bypass: [bool; 6]) -> V {
             )
         }
     }
-    json!({"active":a,"bands":bands,"filters":if eq==2{f["filters"].clone()}else{json!([])},"wet":f["wet"],"b":f["b"]})
+    json!({"gaming":noise(f)==1,"active":a,"bands":bands,"filters":if eq==2{f["filters"].clone()}else{json!([])},"wet":f["wet"],"b":f["b"]})
 }
 pub fn resolve<'a>(device: &'a V, id: &'a V) -> &'a str {
     if st(id).is_empty() {
@@ -141,4 +168,20 @@ pub fn valid(d: &V, f: &V) -> bool {
         .enumerate()
         .all(|(i, p)| list(&f["params"][i]).len() == list(&p["params"]).len())
         && serde_json::from_value::<crate::dsp::Patch>(patch(d, f, [false; 6])).is_ok()
+}
+
+#[test]
+fn noise_modes_roundtrip() {
+    let d = data();
+    for (i, mode) in [(0, 0), (1, 2), (2, 2), (17, 2), (18, 1), (19, 1), (23, 1)] {
+        let mut f = d["presets"][i].clone();
+        assert_eq!(noise(&f), mode);
+        f["on"]["20"] = json!(true);
+        let f: V = serde_json::from_str(&f.to_string()).unwrap();
+        assert!(valid(&d, &f));
+        let p = patch(&d, &f, [false; 6]);
+        assert_eq!(p["gaming"], mode == 1);
+        assert_eq!(p["active"]["ai"].is_array(), mode != 0);
+        assert_eq!(p["active"]["noise"].is_array(), mode == 0);
+    }
 }

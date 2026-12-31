@@ -1,4 +1,6 @@
 //! Streaming voice processor. Fixed internal clock, one mono capture and a stereo bus.
+#[path = "gaming.rs"]
+mod gaming;
 use serde::Deserialize;
 use std::{collections::HashMap, f32::consts::TAU};
 pub const RATE: f32 = 48000.;
@@ -6,6 +8,8 @@ pub type Stereo = [f32; 2];
 #[derive(Clone, Default, Deserialize, Debug)]
 #[serde(default)]
 pub struct Patch {
+    pub gaming: bool,
+    pub ultra: bool,
     pub b: [f32; 6],
     pub filters: Vec<u8>,
     pub bands: Vec<[f32; 3]>,
@@ -339,6 +343,9 @@ pub struct Engine {
     pitch: Pitch,
     space: Space,
     lim: Limiter,
+    mask: gaming::Gaming,
+    gaming: bool,
+    ultra: bool,
     pub gr: f32,
     pub latency: usize,
     feedback: Feedback,
@@ -456,6 +463,9 @@ impl Engine {
             },
             space: Space::new(),
             lim: Limiter::new(),
+            mask: Default::default(),
+            gaming: false,
+            ultra: false,
             gr: 0.,
             latency: 0,
             feedback: Feedback {
@@ -486,15 +496,19 @@ impl Engine {
         k.room = (k.p[21][6] as usize).min(3);
         k.delay = k.p[22][5] as usize;
         k.voice = k.p[25][3] as usize;
-        if k.on[7] != self.k.on[7] {
+        if k.on[7] != self.k.on[7] || self.gaming != c.gaming {
+            self.gaming = c.gaming;
+            self.mask = Default::default();
+            self.env[15] = 0.;
+            self.dry.fill(0.);
             self.pos = 0;
             self.synced.fill(0.);
             self.out.fill(0.);
             self.inp.fill(0.);
             self.ai = nnnoiseless::DenoiseState::new()
         }
-        self.latency = if k.on[7] { 960 } else { 0 }
-            + if k.on[5] {
+        self.latency = if k.on[7] && !c.gaming { 960 } else { 0 }
+            + if k.on[5] && !c.ultra {
                 16 + (k.p[5][2] * 48.) as usize
             } else {
                 0
@@ -502,7 +516,8 @@ impl Engine {
         if k.on[21..25] != self.k.on[21..25] || k.room != self.k.room || k.delay != self.k.delay {
             self.space = Space::new()
         }
-        if k.on[5] != self.k.on[5] {
+        if k.on[5] != self.k.on[5] || self.ultra != c.ultra {
+            self.ultra = c.ultra;
             self.lim = Limiter::new()
         }
         if k.voice != self.k.voice || k.on[19] != self.k.on[19] || k.on[25] != self.k.on[25] {
@@ -588,7 +603,11 @@ impl Engine {
             let dry = self.synced[i];
             let blend =
                 (p[7][0] * 0.01) * (1. - gain(-p[7][1])) * (1. - p[7][2] * 0.002 * self.env[15]);
-            x = dry + (self.out[i] / 32768. - dry) * blend;
+            x = if self.gaming {
+                self.mask.tick(x, blend)
+            } else {
+                dry + (self.out[i] / 32768. - dry) * blend
+            };
             self.pos += 1;
             if self.pos == 480 {
                 self.pos = 0;
@@ -596,7 +615,10 @@ impl Engine {
                 for j in 0..480 {
                     self.dry[j] = self.inp[j] / 32768.
                 }
-                self.env[15] = self.ai.process_frame(&mut self.out, &self.inp)
+                self.env[15] = self.ai.process_frame(&mut self.out, &self.inp);
+                if self.gaming {
+                    self.mask.analyze(&self.synced, &self.out, self.env[15]);
+                }
             }
         }
         if a[6] {
@@ -745,7 +767,16 @@ impl Engine {
             }
         }
         if a[5] {
-            y = self.lim.tick(y, p[5])
+            if self.ultra {
+                let ceiling = gain(p[5][0]).min(1.);
+                let boosted = y.map(|v| v * gain(p[5][1]));
+                let peak = boosted[0].abs().max(boosted[1].abs());
+                let needed = ceiling / peak.max(ceiling);
+                self.lim.g = needed.min(self.lim.g + (1. - self.lim.g) * pole(p[5][3]));
+                y = boosted.map(|v| v * self.lim.g);
+            } else {
+                y = self.lim.tick(y, p[5])
+            }
         }
         y
     }
@@ -796,4 +827,73 @@ pub fn spectrum(stereo: &[f32]) -> Vec<i16> {
         }
     }
     bins
+}
+
+// Linked stereo sample-peak protection after crossfades. No lookahead.
+pub struct PeakGuard(pub f32);
+impl PeakGuard {
+    pub fn apply(&mut self, frame: Stereo) -> Stereo {
+        let clean = frame.map(|x| if x.is_finite() { x } else { 0. });
+        let peak = clean[0].abs().max(clean[1].abs());
+        let ceiling = 0.89125094; // -1 dBFS
+        self.0 = (self.0 + (1. - self.0) * 0.00026).min(ceiling / peak.max(ceiling));
+        clean.map(|x| x * self.0)
+    }
+}
+#[test]
+fn peak_guard_stereo_release() {
+    let mut g = PeakGuard(1.);
+    assert_eq!(g.apply([0.1, -0.2]), [0.1, -0.2]);
+    let y = g.apply([4., -2.]);
+    assert!(y[0] <= 0.892 && y[0] > 0.89 && y[1] == -y[0] / 2.);
+    assert!(g.apply([0.5, 0.])[0] < 0.12);
+    for _ in 0..48000 {
+        g.apply([0., 0.]);
+    }
+    assert!(g.0 > 0.999);
+    assert_eq!(g.apply([f32::NAN, f32::INFINITY]), [0., 0.]);
+}
+
+#[test]
+fn gaming_impulse_and_attenuation() {
+    for gaming in [true, false] {
+        let mut p = Patch {
+            gaming,
+            ultra: true,
+            ..Default::default()
+        };
+        p.active.insert("ai".into(), vec![80., 22., 80.]);
+        p.active.insert("limit".into(), vec![-3., 0., 3., 100.]);
+        let mut e = Engine::new();
+        e.configure(&p);
+        let mut first = None;
+        let mut peak = (0, 0f32);
+        let mut power = 0.;
+        let mut seed = 17u32;
+        for i in 0..48000 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let x = if i == 0 {
+                0.45
+            } else if i < 2400 {
+                0.
+            } else {
+                (seed as i32 as f32 / 2147483648.) * 0.004
+            };
+            let y = e.sample(x)[0];
+            assert!(y.is_finite() && y.abs() < 0.71);
+            if i < 2400 && y.abs() > peak.1 {
+                peak = (i, y.abs());
+            }
+            if y.abs() > 1e-5 && first.is_none() {
+                first = Some(i)
+            }
+            if i >= 24000 {
+                power += y * y;
+            }
+        }
+        let reduction = 10. * (power / (24000. * 0.004f32.powi(2) / 3.)).log10();
+        println!("gaming={gaming}, first={first:?}, peak={peak:?}, noise change={reduction:.1} dB");
+        assert_eq!(peak.0, if gaming { 0 } else { 960 });
+        assert!(reduction < -1.);
+    }
 }

@@ -1,3 +1,5 @@
+#[path = "tray.rs"]
+mod tray;
 use serde_json::{json, Value};
 use std::{cell::Cell, fs, path::PathBuf, sync::mpsc};
 const VOICE_DIVIDER: f32 = 918.;
@@ -65,25 +67,36 @@ fn dispatch_background(h: HWND, slot: usize) -> bool {
         }
         tray.cfg = next;
         tray.changed = true;
-        if slot == 0 && !tray.muted_notifications {
+        if !tray.muted_notifications {
             message = Some((tray.ic, on));
         }
         true
     });
+    #[cfg(windows)]
+    if sent {
+        let snapshot =
+            BACKGROUND.with(|state| state.borrow().as_ref().map(|t| (t.ic, t.cfg[key] == true)));
+        if let Some((ic, on)) = snapshot {
+            tray::toggle(h, ic, slot, on);
+        }
+    }
     if let Some((ic, on)) = message {
-        mute_notice(h, ic, on);
+        shortcut_notice(h, ic, slot, on);
     }
     sent
 }
-fn mute_notice(h: HWND, ic: HICON, mute: bool) {
+fn shortcut_notice(h: HWND, ic: HICON, slot: usize, on: bool) {
     unsafe {
         notify(
             h,
             ic,
-            if mute {
-                "Microphone muted"
-            } else {
-                "Microphone unmuted"
+            match (slot, on) {
+                (0, true) => "Microphone Off",
+                (0, false) => "Microphone On",
+                (1, true) => "Effects On",
+                (1, false) => "Effects Off",
+                (_, true) => "Monitor On",
+                (_, false) => "Monitor Off",
             },
             NIM_MODIFY,
         );
@@ -94,6 +107,7 @@ unsafe fn dispatch_key(h: HWND, slot: usize) {
     if (IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool()) || !dispatch_background(h, slot) {
         HOT.set(HOT.get() ^ (1 << slot));
     }
+    let _ = PostMessageW(h, WM_PAINT, WPARAM(0), LPARAM(0));
     WAKE.with(|ctx| {
         if let Some(ctx) = ctx.borrow().as_ref() {
             ctx.request_repaint()
@@ -105,7 +119,7 @@ static BACKGROUND:std::cell::RefCell<Option<TrayControls>>=const{std::cell::RefC
 #[cfg(windows)]
 static WAKE:std::cell::RefCell<Option<Context>>=const{std::cell::RefCell::new(None)};
 static HOT:Cell<u8>=const{Cell::new(0)};
-static ACTION:Cell<i32>=const{Cell::new(0)};
+static EXIT_REQUESTED:Cell<bool>=const{Cell::new(false)};
 static TRAY:Cell<bool>=const{Cell::new(false)};
 }
 #[cfg(windows)]
@@ -147,7 +161,7 @@ unsafe fn notify(h: HWND, ic: HICON, body: &str, op: NOTIFY_ICON_MESSAGE) -> boo
         hIcon: ic,
         ..Default::default()
     };
-    u16copy(&mut d.szTip, "MicFX • Click to restore");
+    tray::fill(&mut d);
     if !body.is_empty() {
         d.uFlags |= NIF_INFO;
         d.dwInfoFlags = NIIF_INFO;
@@ -245,12 +259,7 @@ unsafe extern "system" fn hook(
         WM_TRAY => {
             if lp.0 as u32 == WM_RBUTTONUP {
                 if let Ok(menu) = CreatePopupMenu() {
-                    for (j, name) in ["Open MicFX", "Mute / Unmute", "FX On / Off", "Exit MicFX"]
-                        .iter()
-                        .enumerate()
-                    {
-                        let _ = AppendMenuW(menu, MF_STRING, j + 1, &HSTRING::from(*name));
-                    }
+                    tray::populate(menu);
                     let mut pt = POINT::default();
                     let _ = GetCursorPos(&mut pt);
                     let _ = SetForegroundWindow(h);
@@ -270,13 +279,26 @@ unsafe extern "system" fn hook(
                             let _ = SetForegroundWindow(h);
                         }
                         2 | 3 => dispatch_key(h, (choice - 2) as usize),
+                        5 => dispatch_key(h, 2),
+                        6 | 100.. => {
+                            tray::CHOICE.set(choice as usize);
+                            let _ = PostMessageW(h, WM_PAINT, WPARAM(0), LPARAM(0));
+                        }
                         4 => {
-                            ACTION.set(4);
-                            WAKE.with(|ctx| {
-                                if let Some(ctx) = ctx.borrow().as_ref() {
-                                    ctx.request_repaint()
-                                }
-                            });
+                            // Queue after TrackPopupMenu returns. A hidden window does
+                            // not reliably get invalidation-based redraws. Deliver the
+                            // native close event, then let eframe process it in order.
+                            EXIT_REQUESTED.set(true);
+                            let close = PostMessageW(h, WM_CLOSE, WPARAM(0), LPARAM(0));
+                            let paint = PostMessageW(h, WM_PAINT, WPARAM(0), LPARAM(0));
+                            if close.is_err() || paint.is_err() {
+                                let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+                                WAKE.with(|ctx| {
+                                    if let Some(ctx) = ctx.borrow().as_ref() {
+                                        ctx.request_repaint()
+                                    }
+                                });
+                            }
                         }
                         _ => {}
                     }
@@ -317,6 +339,8 @@ struct App {
     dev: Value,
     meter: Value,
     rec: Option<Instant>,
+    recovery: Option<mpsc::Receiver<String>>,
+    recovery_note: String,
     tx: mpsc::Sender<Command>,
     rx: mpsc::Receiver<Value>,
     join: Option<std::thread::JoinHandle<()>>,
@@ -325,9 +349,12 @@ struct App {
     saved: Value,
     menu: String,
     pos: Pos2,
-    entry: String,
+
     search: String,
     channels: usize,
+    deleted: Option<(usize, Value, bool)>,
+    record_folder: Option<PathBuf>,
+    toast_start: Instant,
     tip: String,
     until: Instant,
     clip_until: Instant,
@@ -339,7 +366,7 @@ struct App {
     dragging: bool,
     pending: Value,
     save_as: Option<String>,
-    delete: Option<usize>,
+    target_preset: Option<usize>,
 }
 #[derive(Default)]
 struct Calibration {
@@ -381,7 +408,7 @@ impl App {
         let fallback = PathBuf::from(docs).join("MicFX").join("Recordings");
 
         let (sender, rx) = mpsc::channel();
-        let (tx, join) = crate::audio::spawn(sender);
+        let (tx, join) = crate::audio::spawn(sender, h.0 as usize);
         let mut app = Self::init(
             &cc.egui_ctx,
             h,
@@ -406,7 +433,26 @@ impl App {
             cc.egui_ctx
                 .send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop))
         }
+        app.scan_wav();
         app
+    }
+    fn scan_wav(&mut self) {
+        if self.recovery.is_some() || self.rec.is_some() {
+            return;
+        }
+        let dir = PathBuf::from(st(&self.o["dir"]));
+        let (tx, rx) = mpsc::channel();
+        self.recovery = Some(rx);
+        self.recovery_note = "Checking for interrupted recordings…".into();
+        std::thread::spawn(move || {
+            let note=match crate::wav::recovery::scan(&dir){
+                Ok((0,0))=>"No interrupted recordings found.".to_owned(),
+                Ok((n,0))=>format!("Recovered {n} recording(s) · Look for .recovered.wav in the recording folder."),
+                Ok((n,f))=>format!("Recovered {n} · Skipped {f}. Check file access, available space and existing copies."),
+                Err(_)=>"Cannot check the recording folder. Check its location and permissions.".into()
+            };
+            let _ = tx.send(note);
+        });
     }
     fn init(
         ctx: &Context,
@@ -421,13 +467,30 @@ impl App {
         let d = data();
         let mut o = d["opts0"].clone();
         let _ = fs::create_dir_all(path.parent().unwrap());
-        let v: Value = fs::read(&path)
+        let mut v: Value = fs::read(&path)
             .or_else(|_| fs::read(path.with_file_name("state.json")))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
+        if v["opts"]["aiMode"] == 1 {
+            for key in ["live", "baseline"] {
+                if v[key]["types"]["20"] == 7 {
+                    set_noise(&mut v[key], 1);
+                }
+            }
+            if let Some(custom) = v["custom"].as_array_mut() {
+                for item in custom {
+                    if item["state"]["types"]["20"] == 7 {
+                        set_noise(&mut item["state"], 1);
+                    }
+                }
+            }
+        }
         if let Some(map) = v["opts"].as_object() {
             for (k, x) in map {
+                if k == "apps" || k == "aiMode" {
+                    continue;
+                }
                 o[k] = x.clone()
             }
         }
@@ -443,6 +506,7 @@ impl App {
             o["bypass"] = json!("000000")
         }
         let restore = o["remember"] == true && valid(&d, &v["live"]);
+
         let app = Self {
             h,
             ic,
@@ -483,6 +547,8 @@ impl App {
             dev: Value::Null,
             meter: Value::Null,
             rec: None,
+            recovery: None,
+            recovery_note: String::new(),
             tx,
             rx,
             join,
@@ -491,9 +557,12 @@ impl App {
             saved: Value::Null,
             menu: String::new(),
             pos: Pos2::ZERO,
-            entry: String::new(),
+
             search: String::new(),
             channels: 0,
+            deleted: None,
+            record_folder: None,
+            toast_start: Instant::now(),
             tip: String::new(),
             until: Instant::now(),
             clip_until: Instant::now(),
@@ -505,7 +574,7 @@ impl App {
             dragging: false,
             pending: Value::Null,
             save_as: None,
-            delete: None,
+            target_preset: None,
             o,
             d,
         };
@@ -542,8 +611,123 @@ impl App {
         true
     }
     fn toast(&mut self, t: &str) {
-        self.tip = t.into();
-        self.until = Instant::now() + Duration::from_secs(3)
+        self.tip.clear();
+        self.tip.extend(t.chars().take(180));
+        self.toast_start = Instant::now();
+        self.until = self.toast_start
+            + Duration::from_millis(if t == "Preset deleted" || t == "Recording saved" {
+                5000
+            } else if t.len() > 32 {
+                4200
+            } else {
+                2500
+            });
+        self.deleted = None;
+        self.record_folder = None;
+    }
+    fn undo_delete(&mut self) {
+        if let Some((index, item, active)) = self.deleted.take() {
+            let name = st(&item["name"]).to_owned();
+            if !self.unique(&name) {
+                self.toast("Preset name already in use");
+                return;
+            }
+            if active && self.name == "Neutral" {
+                self.name = name;
+                self.base = item["state"].clone();
+            }
+            self.custom.insert(index.min(self.custom.len()), item);
+            self.toast("Preset restored");
+        }
+    }
+    fn island(&mut self, c: &mut Canvas) {
+        let now = Instant::now();
+        if now >= self.until {
+            self.deleted = None;
+            self.record_folder = None;
+            return;
+        }
+        let t = (now
+            .duration_since(self.toast_start)
+            .as_secs_f32()
+            .min(self.until.duration_since(now).as_secs_f32())
+            / 0.15)
+            .min(1.);
+        let alpha = t * t * (3. - 2. * t);
+        if t < 1. {
+            c.ui.ctx().request_repaint();
+        }
+        let action = if self.deleted.is_some() {
+            "Undo"
+        } else if self.record_folder.is_some() {
+            "Open folder"
+        } else {
+            ""
+        };
+        let (icon, color) = if self.tip.ends_with("saved")
+            || self.tip.ends_with("restored")
+            || self.tip.ends_with("connected") && !self.tip.ends_with("disconnected")
+            || self.tip.ends_with("exported")
+            || self.tip.ends_with("renamed")
+        {
+            ("Check", C::from_rgb(70, 218, 160))
+        } else if self.tip.ends_with("deleted") || self.tip.ends_with("imported") {
+            ("Info", SKY)
+        } else if self.tip.contains("disconnect") || self.tip.contains("Reconnect") {
+            ("Info", C::from_rgb(255, 188, 79))
+        } else {
+            ("Info", RED)
+        };
+        let font = FontId::new(14., FontFamily::Name("regular".into()));
+        let text = c.p().layout(self.tip.clone(), font, W, 510.);
+        let extra = match action {
+            "Undo" => 68.,
+            "Open folder" => 116.,
+            _ => 0.,
+        };
+        let width = text.size().x + 68. + extra;
+        let height = (text.size().y + 20.).max(44.);
+        let a = r(625. - width / 2., 8. + 10. * alpha, width, height);
+        let mut paint = c.p().clone();
+        paint.set_opacity(alpha);
+        paint.rect_filled(
+            a.translate(vec2(0., 3.)).expand(2.),
+            24,
+            C::from_black_alpha(46),
+        );
+        paint.rect_filled(a, 22, C::from_rgb(15, 18, 26));
+        paint.rect_stroke(a, 22, (1., C::from_rgb(57, 64, 80)), StrokeKind::Inside);
+        let cy = a.center().y;
+        paint.circle_filled(pos2(a.left() + 24., cy), 12., color.gamma_multiply(0.16));
+        c.icon(icon, a.left() + 24., cy, 16., color.gamma_multiply(alpha));
+        paint.galley(pos2(a.left() + 45., cy - text.size().y / 2.), text, W);
+        if extra > 0. {
+            let button = r(a.right() - extra, cy - 17., extra - 7., 34.);
+            paint.text(
+                button.center(),
+                Align2::CENTER_CENTER,
+                action,
+                FontId::new(14., FontFamily::Name("bold".into())),
+                SKY,
+            );
+            if c.click(button, action) {
+                if self.deleted.is_some() {
+                    self.undo_delete();
+                } else if let Some(folder) = self.record_folder.take() {
+                    #[cfg(windows)]
+                    if std::process::Command::new("explorer.exe")
+                        .arg(&folder)
+                        .spawn()
+                        .is_err()
+                    {
+                        self.toast("Cannot open recording folder");
+                        return;
+                    }
+                    let _ = folder;
+                    self.until = now;
+                }
+            }
+        }
     }
     fn send(&self, c: Command) {
         let _ = self.tx.send(c);
@@ -552,6 +736,12 @@ impl App {
         std::array::from_fn(|i| {
             st(&self.o["bypass"]).as_bytes().get(i) == Some(&b'1') || (self.held && self.tab == i)
         })
+    }
+    fn live_patch(&self, f: &Value, bypass: [bool; 6]) -> Value {
+        let mut p = patch(&self.d, f, bypass);
+
+        p["ultra"] = json!(self.o["mode"] == 5);
+        p
     }
     fn sync(&mut self) {
         let io = &self.dev;
@@ -564,7 +754,7 @@ impl App {
             ""
         };
         let bypass = self.bypass();
-        let cfg = json!({"input":input,"output":out,"monitor":mon,"fx":self.fx,"listen":self.listen,"mute":self.mute,"channel":o["channel"],"buffer":buffer_samples(o),"volume":num(&o["volume"])/100.,"transition":format!("{:?}{}",bypass,self.f["eq"]),"patch":patch(&self.d,&self.f,bypass)});
+        let cfg = json!({"input":input,"output":out,"monitor":mon,"fx":self.fx,"listen":self.listen,"mute":self.mute,"channel":o["channel"],"low_latency":matches!(ix(&o["mode"]),1|5),"buffer":buffer_samples(o),"volume":num(&o["volume"])/100.,"transition":format!("{:?}{}",bypass,self.f["eq"]),"patch":self.live_patch(&self.f,bypass)});
         if cfg != self.last {
             self.send(Command::Config(cfg.clone()));
             self.last = cfg;
@@ -573,14 +763,16 @@ impl App {
                     tx: self.tx.clone(),
                     cfg: self.last.clone(),
                     ic: self.ic,
-                    muted_notifications: self.o["alerts"] == true,
+                    muted_notifications: self.o["alerts"] == true
+                        || self.o["shortcutNotices"] != true,
                     changed: false,
                 });
             });
         } else {
             BACKGROUND.with(|state| {
                 if let Some(t) = state.borrow_mut().as_mut() {
-                    t.muted_notifications = self.o["alerts"] == true;
+                    t.muted_notifications =
+                        self.o["alerts"] == true || self.o["shortcutNotices"] != true;
                 }
             });
         }
@@ -623,7 +815,12 @@ impl App {
         self.menu.clear();
         self.pending = Value::Null;
         self.save_as = None;
-        self.delete = None
+        self.target_preset = None
+    }
+    fn should_hide_on_close(&mut self, close: bool) -> bool {
+        // Explicit exit wins even when close and repaint arrive separately.
+        self.quit |= EXIT_REQUESTED.replace(false);
+        close && !self.quit && self.o["close"] == true && TRAY.get()
     }
     fn hide(&mut self, ctx: &Context) {
         if TRAY.get() && self.o["close"] == true {
@@ -653,12 +850,16 @@ impl App {
         if pressed & 4 != 0 {
             self.listen = !self.listen;
         }
+        if self.o["shortcutNotices"] == true && self.o["alerts"] != true {
+            for (slot, on) in [self.mute, self.fx, self.listen].into_iter().enumerate() {
+                if pressed & (1 << slot) != 0 {
+                    shortcut_notice(self.h, self.ic, slot, on);
+                }
+            }
+        }
     }
     fn change_mute(&mut self) {
         self.mute = !self.mute;
-        if self.o["alerts"] != true {
-            mute_notice(self.h, self.ic, self.mute);
-        }
     }
 }
 #[cfg(windows)]
@@ -677,6 +878,7 @@ impl Drop for App {
                 let _ = UnregisterHotKey(self.h, id);
             }
             notify(self.h, self.ic, "", NIM_DELETE);
+            tray::release();
             let _ = RemoveWindowSubclass(self.h, Some(hook), 1);
         }
     }
@@ -732,6 +934,20 @@ impl eframe::App for App {
             }
         }
         ctx.request_repaint_after(Duration::from_millis(33));
+        if let Some(rx) = &self.recovery {
+            let note = match rx.try_recv() {
+                Ok(note) => Some(note),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(_) => Some("Recovery interrupted. Try again in Recording.".into()),
+            };
+            if let Some(note) = note {
+                self.recovery = None;
+                if note.starts_with("Recovered") {
+                    self.toast("Recording recovery complete · See Settings → Recording");
+                }
+                self.recovery_note = note;
+            }
+        }
         while let Ok(v) = self.rx.try_recv() {
             match st(&v["event"]) {
                 "devices" => {
@@ -746,13 +962,32 @@ impl eframe::App for App {
                         self.toast("Audio devices changed. Please restart calibration.")
                     }
                 }
+                "lost" => {
+                    self.meter["capturing"] = json!(false);
+                    self.channels = 0;
+                    if self.cal.open {
+                        self.end_cal();
+                    }
+                    self.toast("Mic disconnected. Reconnecting automatically.");
+                }
                 "channels" => {
+                    if self.meter["capturing"] == false {
+                        self.toast("Microphone connected");
+                    }
+                    self.meter["capturing"] = json!(true);
                     self.channels = ix(&v["n"]);
                     if ix(&self.o["channel"]) > self.channels {
                         self.o["channel"] = json!(0)
                     }
                 }
                 "rec" => {
+                    if v["active"] == false && v["error"].is_null() {
+                        if let Some(path) = v["path"].as_str() {
+                            self.toast("Recording saved");
+                            self.record_folder =
+                                std::path::Path::new(path).parent().map(|p| p.to_owned());
+                        }
+                    }
                     self.rec = if v["active"] == true {
                         Some(Instant::now())
                     } else {
@@ -763,6 +998,14 @@ impl eframe::App for App {
                     }
                 }
                 "meter" => {
+                    #[cfg(windows)]
+                    crate::audio::METER_PENDING.store(false, std::sync::atomic::Ordering::Relaxed);
+                    if self.meter["capturing"] == false && v["capturing"] == true {
+                        self.toast("Microphone connected");
+                    }
+                    if self.meter["capturing"] == true && v["capturing"] == false {
+                        self.toast("Microphone disconnected");
+                    }
                     if num(&v["raw"]) >= 0.999 || num(&v["peak"]) >= 1. {
                         self.clip_until = Instant::now() + Duration::from_millis(850);
                     }
@@ -775,19 +1018,26 @@ impl eframe::App for App {
                 _ => (),
             }
         }
-        if ctx.input(|i| i.viewport().close_requested())
-            && !self.quit
-            && self.o["close"] == true
-            && TRAY.get()
-        {
+        if self.should_hide_on_close(ctx.input(|i| i.viewport().close_requested())) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.hide(ctx)
         }
-        if ACTION.replace(0) == 4 {
-            self.quit = true;
-        }
         self.reconcile_tray();
         self.apply_shortcuts();
+        #[cfg(windows)]
+        {
+            let id = tray::CHOICE.replace(0);
+            if id != 0 {
+                tray::select(self, id);
+                if id == 6 || self.menu == "unsaved" || self.cal.open {
+                    unsafe {
+                        let _ = ShowWindow(self.h, SW_RESTORE);
+                        let _ = SetForegroundWindow(self.h);
+                    }
+                }
+            }
+        }
+
         if self.quit {
             ctx.send_viewport_cmd(ViewportCommand::Close)
         }
@@ -824,10 +1074,7 @@ impl eframe::App for App {
             if self.o["clip"] == true && self.clip_until > Instant::now() {
                 c.text(1165., 135., "CLIP", 13., RED)
             }
-            if self.until > Instant::now() {
-                c.rect(r(300., 118., 650., 44.), 7, K);
-                c.mid(625., 145., &self.tip, 14., W)
-            }
+            self.island(&mut c);
         });
         if !self.menu.is_empty() {
             self.popup(ctx)
@@ -845,6 +1092,8 @@ impl eframe::App for App {
             self.dragging = false
         }
         self.sync();
+        #[cfg(windows)]
+        tray::refresh(self);
         if !down {
             self.persist()
         }
@@ -854,8 +1103,10 @@ impl App {
     fn draw(&mut self, c: &mut Canvas) {
         let ctx = c.ui.ctx().clone();
         let modal = c.disabled;
-        let slim = !self.cal.open && self.o["compact"] == true && self.setting.is_none();
-        let w = if slim { 74. } else { 240. };
+        let slim = !self.cal.open && self.o["compact"] == true;
+        let collapsed = ctx.animate_bool_with_time(Id::new("sidebar_width"), slim, 0.18);
+        let w = 240. - 166. * collapsed;
+        let slim = slim || collapsed > 0.01;
         let x = w + 39.;
         let hi = if self.fx { B } else { M };
         c.bg();
@@ -868,7 +1119,7 @@ impl App {
         if !self.cal.open {
             c.icon("Menu", 36., 35., 23., M);
             if c.click(r(10., 9., 52., 50.), "Toggle sidebar") {
-                self.o["compact"] = json!(!slim)
+                self.o["compact"] = json!(self.o["compact"] != true)
             }
         }
         let shift = if self.cal.open { 35. } else { 0. };
@@ -901,7 +1152,7 @@ impl App {
         .iter()
         .enumerate()
         {
-            c.icon(n, *u, 33., *z, *color);
+            c.icon(n, *u, 33., *z, if *n == "MicOff" { RED } else { *color });
             if c.click(
                 r(u - 21., 9., 42., 47.),
                 [
@@ -964,13 +1215,15 @@ impl App {
         c.line(x, 274., 1210., 274., 1., overlay(32));
         if let Some(s) = self.setting {
             c.icon("ArrowLeft", 35., 103., 21., SKY);
-            c.text(61., 109., "Back to Effects", 16., SKY);
-            if c.click(r(12., 80., 220., 48.), "Back to Effects") {
+            if !slim {
+                c.text(61., 109., "Back to Effects", 16., SKY);
+            }
+            if c.click(r(12., 80., w - 24., 48.), "Back to Effects") {
                 self.setting = None
             }
             for (i, k) in list(&self.d["settingsNames"]).iter().enumerate() {
                 let y = 185. + 49. * i as f32;
-                let a = r(12., y - 20., 215., 40.);
+                let a = r(12., y - 20., w - 24., 40.);
                 if i == s {
                     c.rect(a, 9, overlay(21))
                 }
@@ -988,18 +1241,22 @@ impl App {
                     20.,
                     if i == s { SKY } else { M },
                 );
-                c.text(60., y + 6., st(k), 15., W);
+                if !slim {
+                    c.text(60., y + 6., st(k), 15., W);
+                }
                 if c.click(a, st(k)) {
                     self.setting = Some(i)
                 }
             }
             c.icon("LogOut", 36., 688., 20., RED);
-            c.text(61., 693., "Exit MicFX", 16., RED);
-            if c.click(r(15., 664., 206., 46.), "Exit MicFX") {
+            if !slim {
+                c.text(61., 693., "Exit MicFX", 16., RED);
+            }
+            if c.click(r(12., 664., w - 24., 46.), "Exit MicFX") {
                 self.quit = true
             }
             c.label(
-                280.,
+                x,
                 335.,
                 st(&self.d["settingsNames"][s]),
                 26.,
@@ -1007,7 +1264,7 @@ impl App {
                 true,
                 Align2::LEFT_CENTER,
             );
-            self.settings(c, s)
+            self.settings(c, s, x - 279.)
         } else {
             for (i, k) in list(&self.d["cats"]).iter().enumerate() {
                 let y = 94. + 41. * i as f32;
@@ -1247,6 +1504,9 @@ impl App {
         }
         for g in list(&self.d["groups"][self.tab]) {
             let k = ix(&g["slot"]).to_string();
+            if k == "20" {
+                set_noise(f, noise(z));
+            }
             for key in ["on", "types"] {
                 f[key][&k] = z[key][&k].clone()
             }
@@ -1267,6 +1527,9 @@ impl App {
         let v = &self.meter;
         let a = list(&v["wave"]);
         match m {
+            0 if a.is_empty() || num(&v["peak"]) < 0.00001 => {
+                c.line(x + 3., 186.5, 1207., 186.5, 1.5, col)
+            }
             0 => {
                 for i in 0..205 {
                     let h =
@@ -1610,7 +1873,17 @@ impl App {
                 } else {
                     r(319. + dx, y + short - 2., 155., 28.)
                 };
-                if c.field(field, st(label)) {
+                let display = if s == "20" {
+                    NOISE[noise(&self.f)]
+                } else {
+                    st(label)
+                };
+                let field = if s == "20" {
+                    r(290. + dx, field.top(), 184., 28.)
+                } else {
+                    field
+                };
+                if c.field(field, display) {
                     self.sel[t] = i;
                     self.menu = "effect".into();
                     self.pos = field.left_bottom() + vec2(0., 5.)
@@ -1898,12 +2171,50 @@ impl App {
             )
         }
     }
-    fn audio_settings(&mut self, c: &mut Canvas) {
+    fn diagnostic(&self) -> (&'static str, bool) {
+        if resolve(&self.dev["input"], &self.o["input"]).is_empty() {
+            return (
+                "Input unavailable · Reconnect your mic or choose another input.",
+                false,
+            );
+        }
+        if self.meter["capturing"] != true {
+            return (
+                "Waiting for microphone · Check Windows microphone access.",
+                false,
+            );
+        }
+        if self.listen && self.meter["monitorReady"] != true {
+            return (
+                "Monitor unavailable · Check your headphones or monitor device.",
+                false,
+            );
+        }
+        if !st(&self.o["output"]).is_empty() {
+            if route(&self.dev, st(&self.o["outputDevice"])).is_empty() {
+                return (
+                    "Virtual output unavailable · Check the driver and output device.",
+                    false,
+                );
+            }
+            if self.meter["virtualReady"] != true {
+                return (
+                    "Virtual output disconnected · Retrying automatically.",
+                    false,
+                );
+            }
+        }
+        if self.mute {
+            return ("Microphone Off · Unmute to send audio.", false);
+        }
+        ("Microphone connected · Selected routes open", true)
+    }
+    fn audio_settings(&mut self, c: &mut Canvas, dx: f32) {
         let id = ix(&self.o["lang"]) == 1;
         let route_id = st(&self.o["outputDevice"]);
         let paired = !route(&self.dev, route_id).is_empty();
         let output = match route_id {
-            "vb" => "CABLE Input",
+            "vb" => "CABLE Input (VB-CABLE)",
             "micfx" => "MicFX Virtual Audio",
             v => list(&self.dev["output"]["virtual"])
                 .iter()
@@ -1914,22 +2225,22 @@ impl App {
         let channel = ix(&self.o["channel"]);
         for (x, y, k, title, value) in [
             (
-                293.,
+                293. + dx,
                 406.,
                 "input",
-                "Input",
+                "Input Device",
                 selected(&self.dev["input"], &self.o["input"], "Select microphone").to_owned(),
             ),
-            (293., 466., "outputDevice", "Output Device", output),
+            (293. + dx, 466., "outputDevice", "Output Device", output),
             (
-                293.,
+                293. + dx,
                 528.,
                 "channel",
                 "Input Channel",
                 channel_name(channel),
             ),
             (
-                764.,
+                764. + dx * 0.5,
                 406.,
                 "monitor",
                 "Monitor Device",
@@ -1937,19 +2248,19 @@ impl App {
             ),
         ] {
             c.text(x, y + 6., title, 15., W);
-            let a = r(x + 177., y - 17., 238., 34.);
+            let a = r(x + 177., y - 17., 238. - dx * 0.35, 34.);
             if c.field(a, &value) {
                 self.open(k, a.left(), a.bottom() + 5.)
             }
         }
-        c.text(764., 472., "Monitor Volume", 15., W);
+        c.text(764. + dx * 0.5, 472., "Monitor Volume", 15., W);
         let v = ix(&self.o["volume"]).min(100);
-        let x = 943. + 1.68 * v as f32;
-        c.line(943., 467., 1111., 467., 3., L);
-        c.line(943., 467., x, 467., 3., B);
+        let x = 943. + dx * 0.5 + 1.68 * v as f32;
+        c.line(943. + dx * 0.5, 467., 1111. + dx * 0.5, 467., 3., L);
+        c.line(943. + dx * 0.5, 467., x, 467., 3., B);
         c.dot(x, 467., 6., W);
         c.label(
-            1178.,
+            1178. + dx * 0.5,
             472.,
             format!("{v}%"),
             15.,
@@ -1958,7 +2269,7 @@ impl App {
             Align2::RIGHT_CENTER,
         );
         let res = c.hit(
-            r(936., 449., 182., 36.),
+            r(936. + dx * 0.5, 449., 182., 36.),
             if id {
                 "Atur volume monitor di headphone"
             } else {
@@ -1966,7 +2277,8 @@ impl App {
             },
         );
         if let Some(p) = res.interact_pointer_pos() {
-            self.o["volume"] = json!(((p.x - 943.) / 1.68).round().clamp(0., 100.) as usize)
+            self.o["volume"] =
+                json!(((p.x - (943. + dx * 0.5)) / 1.68).round().clamp(0., 100.) as usize)
         }
         if res.double_clicked() {
             self.o["volume"] = json!(75)
@@ -1974,7 +2286,7 @@ impl App {
         let on = matches!(st(&self.o["output"]), "on" | "vb" | "micfx");
         for (x, y, label, state, help) in [
             (
-                293.,
+                293. + dx,
                 589.,
                 "Virtual Mic",
                 on,
@@ -1985,7 +2297,7 @@ impl App {
                 },
             ),
             (
-                764.,
+                764. + dx * 0.5,
                 528.,
                 "Monitor on Startup",
                 self.o["monitorBoot"] == true,
@@ -2002,7 +2314,18 @@ impl App {
                 10,
                 if state { B } else { L },
             );
-            c.dot(x + 386. + if state { 17. } else { 0. }, y, 7., W);
+            c.dot(
+                x + 386.
+                    + 17.
+                        * c.ui.ctx().animate_bool_with_time(
+                            Id::new(("audio_toggle", label)),
+                            state,
+                            0.12,
+                        ),
+                y,
+                7.,
+                W,
+            );
             if c.click(r(x, y - 18., 415., 36.), help) {
                 if label == "Virtual Mic" {
                     if on || paired {
@@ -2015,8 +2338,10 @@ impl App {
                 }
             }
         }
-        c.line(293., 631., 1177., 631., 1., L);
-        c.icon("Info", 305., 660., 20., SKY);
+        let (hint, ok) = self.diagnostic();
+        c.text(327. + dx, 699., hint, 14., if ok { SKY } else { RED });
+        c.line(293. + dx, 631., 1177., 631., 1., L);
+        c.icon("Info", 305. + dx, 660., 20., SKY);
         let status = if !paired {
             "Output unavailable. Choose a virtual device or install VB-CABLE."
         } else if !on {
@@ -2026,38 +2351,42 @@ impl App {
         } else {
             "Choose the corresponding microphone in the receiving app."
         };
-        c.text(327., 666., status, 15., M);
+        c.text(327. + dx, 666., status, 15., M);
     }
-    fn buffer_control(&mut self, c: &mut Canvas) {
-        c.text(292., 451., "Buffer Size", 15., W);
+    fn buffer_control(&mut self, c: &mut Canvas, dx: f32) {
+        c.text(292. + dx, 451., "Buffer Size", 15., W);
         let current = buffer_samples(&self.o);
         if self.o["mode"] != 4 {
-            let label = if current == 0 {
+            let label = if self.o["mode"] == 5 {
+                "Minimum supported period".to_owned()
+            } else if self.o["mode"] == 1 {
+                "Device period · target 5 ms".to_owned()
+            } else if current == 0 {
                 "Managed by Windows".to_owned()
             } else {
                 format!("{current} samples")
             };
-            c.text(475., 451., label, 15., M);
+            c.text(475. + dx, 451., label, 15., M);
 
             return;
         }
         let id = Id::new("custom-buffer-preview");
         let mut value = c.ui.data(|d| d.get_temp::<usize>(id)).unwrap_or(current);
-        let track = c.hit(r(469., 429., 190., 34.), "Drag to adjust buffer size");
+        let track = c.hit(r(469. + dx, 429., 190., 34.), "Drag to adjust buffer size");
         if !c.disabled {
             if let Some(p) = track.interact_pointer_pos() {
-                value = (128. + (p.x - 475.) / 178. * 3968.)
+                value = (128. + (p.x - (475. + dx)) / 178. * 3968.)
                     .round()
                     .clamp(128., 4096.) as usize;
             }
         }
-        let x = 475. + 178. * (value - 128) as f32 / 3968.;
-        c.line(475., 446., 653., 446., 3., L);
-        c.line(475., 446., x, 446., 3., B);
+        let x = 475. + dx + 178. * (value - 128) as f32 / 3968.;
+        c.line(475. + dx, 446., 653. + dx, 446., 3., L);
+        c.line(475. + dx, 446., x, 446., 3., B);
         c.dot(x, 446., 6., W);
-        let field = r(668., 429., 107., 34.);
+        let field = r(668. + dx, 429., 107., 34.);
         if c.disabled {
-            c.text(676., 451., format!("{value} samples"), 14., M);
+            c.text(676. + dx, 451., format!("{value} samples"), 14., M);
         } else {
             c.ui.put(
                 field,
@@ -2069,7 +2398,7 @@ impl App {
             );
         }
         c.text(
-            475.,
+            475. + dx,
             484.,
             "128–4096 samples · Drag or click the value to type.",
             13.,
@@ -2087,7 +2416,7 @@ impl App {
             }
         }
     }
-    fn settings(&mut self, c: &mut Canvas, s: usize) {
+    fn settings(&mut self, c: &mut Canvas, s: usize, dx: f32) {
         if s == 5 {
             let id = ix(&self.o["lang"]) == 1;
             let url = if id {
@@ -2096,7 +2425,7 @@ impl App {
                 "https://micfx.pages.dev/?lang=en#faq"
             };
             c.label(
-                292.,
+                292. + dx,
                 397.,
                 if id { "Panduan MicFX" } else { "Using MicFX" },
                 19.,
@@ -2104,20 +2433,20 @@ impl App {
                 true,
                 Align2::LEFT_CENTER,
             );
-            c.text(292.,432.,if id {"Pelajari cara mengatur mikrofon, menyimpan preset, dan memakai MicFX di Discord atau OBS."} else {"Learn how to set up your microphone, save presets and use MicFX in Discord or OBS."},15.,M);
-            let button = r(292., 463., 146., 40.);
+            c.text(292.+dx,432.,if id {"Pelajari cara mengatur mikrofon, menyimpan preset, dan memakai MicFX di Discord atau OBS."} else {"Learn how to set up your microphone, save presets and use MicFX in Discord or OBS."},15.,M);
+            let button = r(292. + dx, 463., 146., 40.);
             c.rect(button, 9, W);
             c.button_text(button, if id { "Buka FAQ" } else { "Open FAQ" });
-            c.text(456., 489., "micfx.pages.dev", 14., M);
+            c.text(456. + dx, 489., "micfx.pages.dev", 14., M);
             if c.click(button, url) {
                 c.ui.ctx().open_url(OpenUrl::new_tab(url));
             }
             self.updater
-                .show(c, self.rec.is_some() || self.cal.open, &mut self.quit);
+                .show(c, self.rec.is_some() || self.cal.open, &mut self.quit, dx);
             return;
         }
         if s == 0 {
-            self.audio_settings(c);
+            self.audio_settings(c, dx);
             return;
         }
         let rows: &[(&str, &str)] = match s {
@@ -2133,10 +2462,10 @@ impl App {
         };
         for (i, (label, k)) in rows.iter().copied().enumerate() {
             let y = 395. + i as f32 * 51.;
-            c.text(292., y + 5., label, 15., W);
+            c.text(292. + dx, y + 5., label, 15., W);
             if s == 3 && i < 3 && self.hot[i].1 == 0 {
                 c.text(
-                    476.,
+                    476. + dx,
                     y + 30.,
                     "Unavailable · Choose a different shortcut",
                     11.,
@@ -2152,19 +2481,25 @@ impl App {
                 }
                 .into(),
                 "bits" => format!("WAV · {v}-bit"),
-                "mode" => MODES[ix(v).min(4)].into(),
+                "mode" => MODES[ix(v).min(5)].into(),
                 _ => st(v).into(),
             };
             if c.field(
-                r(475., y - 17., if k == "dir" { 680. } else { 300. }, 34.),
+                r(
+                    475. + dx,
+                    y - 17.,
+                    if k == "dir" { 680. - dx } else { 300. },
+                    34.,
+                ),
                 &clip(&t, if k == "dir" { 77 } else { 32 }),
             ) {
                 if k == "dir" {
                     if let Ok(path) = unsafe { pick(self.h, "folder") } {
-                        self.o[k] = json!(path)
+                        self.o[k] = json!(path);
+                        self.recovery_note.clear()
                     }
                 } else {
-                    self.open(k, 475., y + 22.)
+                    self.open(k, 475. + dx, y + 22.)
                 }
             }
         }
@@ -2172,6 +2507,7 @@ impl App {
             3 => &[
                 ("Mute Notifications", "alerts", 1, 0),
                 ("Clipping Alerts", "clip", 1, 1),
+                ("Shortcut Notifications", "shortcutNotices", 1, 2),
             ],
             4 => &[
                 ("Start with Windows", "startup", 0, 1),
@@ -2193,11 +2529,17 @@ impl App {
                 self.o[k] == true
             };
             if c.toggle(
-                if col == 0 { 292. } else { 801. },
+                if col == 0 { 292. + dx } else { 801. + dx * 0.5 },
                 395. + 51. * row as f32,
                 label,
                 on,
             ) {
+                if k == "shortcutNotices" && !on {
+                    self.o["alerts"] = json!(false);
+                }
+                if k == "alerts" && !on {
+                    self.o["shortcutNotices"] = json!(false);
+                }
                 if k == "startup" && unsafe { startonlogin(!on) }.is_err() {
                     self.toast("Unable to change startup");
                     continue;
@@ -2217,30 +2559,77 @@ impl App {
                 }
             }
         }
+
         if s == 2 {
-            c.text(820., 400., "Sample Rate", 15., W);
+            c.line(292. + dx, 497., 1177., 497., 1., L);
+            c.text(292. + dx, 542., "Recording Recovery", 16., W);
+            c.text(292.+dx,578.,"MicFX checks for interrupted recordings at startup and saves recovered copies separately.",14.,M);
+            let check = r(292. + dx, 602., 170., 36.);
+            let ready = self.rec.is_none() && self.recovery.is_none();
+            c.rect(check, 8, if ready { W } else { M });
+            c.button_text(check, "Check now");
+            if ready && c.click(check, "Check the current recording folder") {
+                self.scan_wav();
+            }
+            c.text(
+                292. + dx,
+                672.,
+                if self.rec.is_some() {
+                    "Stop recording to check for interrupted files."
+                } else {
+                    &self.recovery_note
+                },
+                14.,
+                SKY,
+            );
+            c.text(820. + dx * 0.5, 400., "Sample Rate", 15., W);
             let label = crate::wav::label(ix(&self.o["sampleRate"]) as u32);
             if self.rec.is_some() {
-                c.text(1005., 400., &label, 14., M);
+                c.text(1005. + dx * 0.5, 400., &label, 14., M);
                 c.hit(
-                    r(990., 378., 165., 34.),
+                    r(990. + dx * 0.5, 378., 165., 34.),
                     "Stop recording to change sample rate",
                 );
-            } else if c.field(r(990., 378., 165., 34.), &label) {
-                self.open("sampleRate", 990., 417.)
+            } else if c.field(r(990. + dx * 0.5, 378., 165., 34.), &label) {
+                self.open("sampleRate", 990. + dx * 0.5, 417.)
             }
         }
         if s == 1 {
-            self.buffer_control(c);
+            self.buffer_control(c, dx);
+            let ms = num(&self.meter["lat"]);
+            let color = if self.meter["capturing"] != true {
+                M
+            } else if ms < 20. {
+                C::from_rgb(70, 212, 161)
+            } else if ms < 35. {
+                SKY
+            } else if ms <= 50. {
+                C::from_rgb(255, 192, 85)
+            } else {
+                RED
+            };
+            c.dot(815. + dx * 0.5, 395., 4., color);
             c.text(
-                830.,
+                830. + dx * 0.5,
+                502.,
+                format!("Input dropouts   {}", ix(&self.meter["dropouts"])),
+                15.,
+                M,
+            );
+            c.text(830. + dx * 0.5, 553., "Processing rate   48 kHz", 15., M);
+            c.text(
+                830. + dx * 0.5,
                 400.,
-                format!("Latency   {:.1} ms", num(&self.meter["lat"])),
+                if self.meter["capturing"] == true {
+                    format!("Estimated latency   {:.1} ms", num(&self.meter["lat"]))
+                } else {
+                    "Estimated latency   —".into()
+                },
                 15.,
                 SKY,
             );
             c.text(
-                830.,
+                830. + dx * 0.5,
                 451.,
                 format!("DSP load   {:.1}%", num(&self.meter["busy"])),
                 15.,
@@ -2249,8 +2638,11 @@ impl App {
         }
     }
     fn popup(&mut self, ctx: &Context) {
-        if self.menu == "unsaved" {
-            self.unsaved_dialog(ctx);
+        if matches!(
+            self.menu.as_str(),
+            "unsaved" | "delete" | "create" | "rename" | "overwrite"
+        ) {
+            self.preset_modal(ctx);
             return;
         }
         let m = self.menu.clone();
@@ -2262,6 +2654,7 @@ impl App {
         };
         let width = match m.as_str() {
             "sampleRate" => 149.,
+
             "presets" => 504.,
             "effect" => 221.,
             "monitor" | "input" if self.pos.x > 300. => 310.,
@@ -2277,6 +2670,7 @@ impl App {
             })
             .default_size(vec2(width + 16., height.min(555.) + 16.))
             .order(Order::Foreground)
+            .fade_in(true)
             .fixed_pos(self.pos)
             .movable(false)
             .show(ctx, |ui| {
@@ -2296,6 +2690,7 @@ impl App {
                             .auto_shrink([false, true])
                             .max_height(height.min(if m == "presets" { 555. } else { 440. }))
                             .show(ui, |ui| match m.as_str() {
+
                                 "presets" => self.presets(ui),
 
                                 "hot" | "fxHot" | "monHot" | "holdLabel" => {
@@ -2364,7 +2759,7 @@ impl App {
                                             }
                                         }
                                         "outputDevice" => {
-                                            choices.push((json!("vb"), "CABLE Input".into()));
+                                            choices.push((json!("vb"), "CABLE Input (VB-CABLE)".into()));
                                             if !route(&self.dev, "micfx").is_empty() {
                                                 choices.push((
                                                     json!("micfx"),
@@ -2410,6 +2805,7 @@ impl App {
                                                 self.close()
                                             }
                                         }
+                                        "effect" if slot=="20"=>{for (i,label) in NOISE.iter().enumerate(){choices.push((json!(i),label.to_string()));}}
                                         "effect" if slot != "50" => {
                                             for v in list(
                                                 &self.d["groups"][self.tab][self.sel[self.tab]]
@@ -2464,6 +2860,7 @@ impl App {
                                     let current = match m.as_str() {
                                         "bands" => json!(self.band),
                                         "filter" => self.f["filters"][self.band].clone(),
+                                        "effect" if slot=="20"=>json!(noise(&self.f)),
                                         "effect" if slot == "50" => self.f["voice"].clone(),
                                         "effect" => self.f["types"][&slot].clone(),
                                         _ => self.o[&m].clone(),
@@ -2488,6 +2885,7 @@ impl App {
                                         match m.as_str() {
                                             "bands" => self.band = ix(&v),
                                             "filter" => self.f["filters"][self.band] = v,
+                                            "effect" if slot=="20"=>set_noise(&mut self.f,ix(&v)),
                                             "effect" if slot == "50" => self.f["voice"] = v,
                                             "effect" => self.f["types"][&slot] = v,
                                             _ => self.o[&m] = v,
@@ -2547,99 +2945,206 @@ impl App {
         let next = self.pending.take();
         self.load_preset(next);
     }
-    fn unsaved_dialog(&mut self, ctx: &Context) {
+    fn remove_personal(&mut self, i: usize) {
+        let removed = self.custom.remove(i);
+        let active = self.name == st(&removed["name"]);
+        if active {
+            self.name = "Neutral".into();
+            self.base = self.d["presets"][0].clone();
+        }
+        self.close();
+        self.toast("Preset deleted");
+        self.deleted = Some((i, removed, active));
+    }
+    fn preset_modal(&mut self, ctx: &Context) {
+        let mode = self.menu.clone();
+        let deleting = mode == "delete";
+        let switching = mode == "unsaved" && self.save_as.is_none();
+        let renaming = mode == "rename";
         let naming = self.save_as.is_some();
-        let personal = self.personal_index().is_some();
+        let name = self
+            .target_preset
+            .map(|i| st(&self.custom[i]["name"]))
+            .unwrap_or(&self.name)
+            .to_owned();
+        let (icon, title, detail, primary) = match mode.as_str() {
+            "delete" => (
+                "Trash2",
+                "Delete preset?",
+                format!("“{name}” will be removed from My Presets. This can’t be undone."),
+                "Delete",
+            ),
+            "rename" => (
+                "Pencil",
+                "Rename preset",
+                format!("Choose a new name for “{name}”."),
+                "Rename",
+            ),
+            "overwrite" => (
+                "Save",
+                "Save changes?",
+                format!("Replace the saved settings for “{name}” with your current settings?"),
+                "Save",
+            ),
+            _ if naming => (
+                "Save",
+                "Save new preset",
+                "Save your current settings to My Presets.".into(),
+                "Save",
+            ),
+            _ => (
+                "Save",
+                "Unsaved changes",
+                format!("Save changes to “{name}” before switching?"),
+                if self.personal_index().is_some() {
+                    "Save"
+                } else {
+                    "Save As"
+                },
+            ),
+        };
+        let accent = if deleting { RED } else { SKY };
         let response = Modal::new(Id::new("unsaved_dialog"))
-            .backdrop_color(C::from_black_alpha(148))
+            .backdrop_color(C::from_black_alpha(160))
             .frame(
                 Frame::new()
-                    .fill(C::from_rgb(25, 27, 35))
-                    .corner_radius(16)
+                    .fill(C::from_rgb(24, 27, 37))
+                    .corner_radius(18)
                     .inner_margin(24)
-                    .stroke((1., L)),
+                    .stroke((1., C::from_rgb(61, 66, 81))),
             )
             .show(ctx, |ui| {
-                ui.set_width(390.);
-                ui.label(
-                    RichText::new(if naming { "Save As" } else { "Unsaved Changes" })
-                        .family(FontFamily::Name("bold".into()))
-                        .size(20.)
-                        .color(W),
-                );
-                ui.add_space(8.);
-                let mut enter = false;
-                let mut valid = true;
-                if let Some(input) = self.save_as.as_mut() {
-                    let edit = ui.add_sized(
-                        [390., 36.],
-                        TextEdit::singleline(input)
-                            .char_limit(30)
-                            .hint_text("Preset name")
-                            .font(FontId::new(15., FontFamily::Name("regular".into()))),
+                ui.set_width(400.);
+                ui.horizontal(|ui| {
+                    let (a, _) = ui.allocate_exact_size(vec2(42., 42.), Sense::hover());
+                    let c = Canvas {
+                        skin: &self.skin,
+                        ui,
+                        disabled: false,
+                    };
+                    c.rect(a, 13, accent.gamma_multiply(0.15));
+                    c.icon(icon, a.center().x, a.center().y, 21., accent);
+                    ui.add_space(6.);
+                    ui.label(
+                        RichText::new(title)
+                            .family(FontFamily::Name("bold".into()))
+                            .size(20.)
+                            .color(W),
                     );
-                    if input.is_empty() {
+                });
+                ui.add_space(12.);
+                ui.label(
+                    RichText::new(detail)
+                        .size(15.)
+                        .color(C::from_rgb(193, 199, 216)),
+                );
+                let mut valid = true;
+                let mut enter = false;
+                if let Some(input) = self.save_as.as_mut() {
+                    ui.add_space(14.);
+                    let focus = ui.memory(|m| m.focused().is_none());
+                    let edit = Frame::new()
+                        .fill(C::from_rgb(14, 16, 23))
+                        .corner_radius(9)
+                        .inner_margin(11)
+                        .stroke((1., L))
+                        .show(ui, |ui| {
+                            ui.add(
+                                TextEdit::singleline(input)
+                                    .desired_width(376.)
+                                    .frame(false)
+                                    .char_limit(30)
+                                    .hint_text("Preset name")
+                                    .text_color(W)
+                                    .font(FontId::new(15., FontFamily::Name("regular".into()))),
+                            )
+                        })
+                        .inner;
+                    if focus {
                         edit.request_focus();
                     }
                     enter = edit.lost_focus() && ui.input(|i| i.key_pressed(EKey::Enter));
-                    let name = input.trim().to_owned();
-                    valid = self.unique(&name);
-                    if !name.is_empty() && !valid {
-                        ui.colored_label(RED, "Choose a different preset name.");
+                    let text = input.trim().to_owned();
+                    valid = self.unique(&text);
+                    if !text.is_empty() && !valid && text != name {
+                        ui.colored_label(RED, "That name is already in use.");
                     }
-                } else {
-                    ui.label(
-                        RichText::new(format!("Save changes to “{}”?", self.name))
-                            .size(15.)
-                            .color(W),
-                    );
                 }
-                ui.add_space(20.);
+                ui.add_space(22.);
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 20.;
-                    let cancel = ui
-                        .add_sized(
-                            [88., 36.],
-                            Button::new(RichText::new("Cancel").color(M).size(15.)).frame(false),
-                        )
-                        .on_hover_cursor(CursorIcon::PointingHand)
-                        .clicked();
-                    let discard = if naming {
-                        ui.add_space(144.);
-                        false
-                    } else {
-                        ui.add_sized(
-                            [124., 36.],
-                            Button::new(RichText::new("Discard").color(RED).size(15.)).frame(false),
-                        )
-                        .on_hover_cursor(CursorIcon::PointingHand)
-                        .clicked()
-                    };
-                    let save = ui
-                        .add_enabled(
-                            valid,
-                            Button::new(
-                                RichText::new(if personal || naming {
-                                    "Save"
-                                } else {
-                                    "Save As"
-                                })
-                                .color(K)
-                                .size(15.),
+                    ui.spacing_mut().item_spacing.x = 12.;
+                    let btn =
+                        |ui: &mut Ui, label: &str, width: f32, bg: C, fg: C, enabled: bool| {
+                            ui.add_enabled(
+                                enabled,
+                                Button::new(
+                                    RichText::new(label)
+                                        .size(14.)
+                                        .color(fg)
+                                        .family(FontFamily::Name("bold".into())),
+                                )
+                                .min_size(vec2(width, 40.))
+                                .corner_radius(10)
+                                .fill(bg)
+                                .stroke(Stroke::NONE),
                             )
-                            .fill(W)
-                            .corner_radius(9)
-                            .min_size(vec2(118., 36.)),
-                        )
-                        .on_hover_cursor(CursorIcon::PointingHand)
-                        .clicked();
+                            .on_hover_cursor(CursorIcon::PointingHand)
+                            .clicked()
+                        };
+                    let cancel = btn(ui, "Cancel", 100., C::from_rgb(41, 45, 58), W, true);
+                    let discard = if switching {
+                        btn(ui, "Discard", 124., C::TRANSPARENT, RED, true)
+                    } else {
+                        ui.add_space(136.);
+                        false
+                    };
+                    let save = btn(
+                        ui,
+                        primary,
+                        140.,
+                        if deleting {
+                            C::from_rgb(201, 51, 63)
+                        } else {
+                            C::from_rgb(0, 106, 210)
+                        },
+                        C::WHITE,
+                        valid,
+                    );
                     if cancel {
                         self.close();
                     } else if discard {
                         let next = self.pending.take();
                         self.load_preset(next);
                     } else if valid && (save || enter) {
-                        self.save_and_switch();
+                        match mode.as_str() {
+                            "delete" => self.remove_personal(self.target_preset.unwrap()),
+                            "overwrite" => {
+                                self.custom[self.target_preset.unwrap()]["state"] = self.f.clone();
+                                self.base = self.f.clone();
+                                self.close();
+                                self.toast("Preset saved");
+                            }
+                            "rename" | "create" => {
+                                let new = self.save_as.take().unwrap().trim().to_owned();
+                                if renaming {
+                                    self.custom[self.target_preset.unwrap()]["name"] = json!(new);
+                                    if name == self.name {
+                                        self.name = new;
+                                    }
+                                } else {
+                                    self.custom.push(json!({"name":new,"state":self.f}));
+                                    self.name = new;
+                                    self.base = self.f.clone();
+                                }
+                                self.close();
+                                self.toast(if renaming {
+                                    "Preset renamed"
+                                } else {
+                                    "Preset saved"
+                                });
+                            }
+                            _ => self.save_and_switch(),
+                        }
                     }
                 });
             });
@@ -2648,17 +3153,6 @@ impl App {
         }
     }
     fn presets(&mut self, ui: &mut Ui) {
-        if let Some(i) = self.delete {
-            ui.label("Delete this preset?");
-            if action(ui, "Delete") {
-                self.custom.remove(i);
-                self.delete = None
-            }
-            if action(ui, "Cancel") {
-                self.delete = None
-            }
-            return;
-        }
         let mut next = Value::Null;
         let filter = self.search.to_lowercase();
         ui.add_sized(
@@ -2676,23 +3170,17 @@ impl App {
         ui.add_space(6.);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 20.;
-            ui.add_sized(
-                [190., 34.],
-                TextEdit::singleline(&mut self.entry)
-                    .char_limit(30)
-                    .desired_width(176.)
-                    .hint_text("Preset name"),
-            );
-            if action(ui, "+ Save New") {
-                let name = self.entry.trim().to_owned();
-                if self.unique(&name) {
-                    self.custom.push(json!({"name":name,"state":self.f}));
-                    self.name = name;
-                    self.base = self.f.clone();
-                    self.entry.clear();
-                } else {
-                    self.toast("Choose a unique name")
-                }
+            if ui
+                .add(
+                    Button::new(RichText::new("+ Save New").color(W).size(14.))
+                        .min_size(vec2(130., 36.))
+                        .corner_radius(9)
+                        .fill(C::from_rgb(0, 106, 210)),
+                )
+                .clicked()
+            {
+                self.menu = "create".into();
+                self.save_as = Some(String::new());
             }
             if action(ui, "Export") {
                 if let Ok(path) = unsafe { pick(self.h, "export") } {
@@ -2717,7 +3205,8 @@ impl App {
                         .and_then(|b| serde_json::from_slice(&b).ok())
                         .unwrap_or_default();
                     if valid(&self.d, &item["state"]) && self.unique(st(&item["name"])) {
-                        self.custom.push(item)
+                        self.custom.push(item);
+                        self.toast("Preset imported")
                     } else {
                         self.toast("Invalid or duplicate preset")
                     }
@@ -2736,20 +3225,13 @@ impl App {
                     next = self.custom[i].clone()
                 }
                 if name == self.name && glyph(ui, &self.skin, "Save") {
-                    self.custom[i]["state"] = self.f.clone();
-                    self.base = self.f.clone();
+                    self.target_preset = Some(i);
+                    self.menu = "overwrite".into();
                 }
                 if glyph(ui, &self.skin, "Pencil") {
-                    let new = self.entry.trim().to_owned();
-                    if self.unique(&new) {
-                        self.custom[i]["name"] = json!(new);
-                        if name == self.name {
-                            self.name = new
-                        }
-                        self.entry.clear()
-                    } else {
-                        self.toast("Enter a unique name above")
-                    }
+                    self.target_preset = Some(i);
+                    self.save_as = Some(name.clone());
+                    self.menu = "rename".into();
                 }
                 if glyph(ui, &self.skin, "Trash2") {
                     remove = true
@@ -2757,9 +3239,10 @@ impl App {
             });
             if remove {
                 if self.o["confirmDelete"] == true {
-                    self.delete = Some(i)
+                    self.target_preset = Some(i);
+                    self.menu = "delete".into();
                 } else {
-                    self.custom.remove(i);
+                    self.remove_personal(i);
                 }
                 break;
             }
@@ -3155,7 +3638,7 @@ impl App {
                     self.cal.play = t;
                     self.send(Command::Sample(match t {
                         "Original" => json!({}),
-                        "Enhanced" => json!({"patch":patch(&self.d,f,[false;6])}),
+                        "Enhanced" => json!({"patch":self.live_patch(f,[false;6])}),
                         _ => json!("stop"),
                     }))
                 }
@@ -3357,6 +3840,18 @@ fn menu_row(ui: &mut Ui, skin: &Skin, t: &str, selected: bool, width: f32) -> bo
         14.,
         if selected || res.hovered() { SKY } else { W },
     );
+    let res = match t {
+        "Noise Reduction" => {
+            res.on_hover_text("Lightweight noise reduction with minimal processing delay.")
+        }
+        "AI Gaming" => {
+            res.on_hover_text("AI-assisted noise reduction for low-latency gaming and voice chat.")
+        }
+        "AI Quality" => {
+            res.on_hover_text("Full RNNoise processing for cleaner speech. Adds 20 ms.")
+        }
+        _ => res,
+    };
     res.clicked()
 }
 fn action(ui: &mut Ui, t: &str) -> bool {
@@ -3375,6 +3870,7 @@ const FILTERS: [&str; 7] = [
 ];
 fn buffer_samples(opts: &Value) -> usize {
     match ix(&opts["mode"]) {
+        5 => 128,
         1 => 256,
         2 => 768,
         3 => 2048,
@@ -3382,7 +3878,15 @@ fn buffer_samples(opts: &Value) -> usize {
         _ => 0,
     }
 }
-const MODES: [&str; 5] = ["Automatic", "Low Latency", "Balanced", "Stable", "Custom"];
+const NOISE: [&str; 3] = ["Noise Reduction", "AI Gaming", "AI Quality"];
+const MODES: [&str; 6] = [
+    "Automatic",
+    "Low Latency",
+    "Balanced",
+    "Stable",
+    "Custom",
+    "Ultra Low Latency",
+];
 fn snap(v: f32, a: f32, b: f32, s: f32) -> f32 {
     ((v / s).round() * s).clamp(a, b)
 }
@@ -3485,6 +3989,54 @@ mod test_host {
         (ctx, app, rx)
     }
     #[test]
+    fn routing_status() {
+        let (_, mut app, _) = harness("routing");
+
+        assert!(!app.diagnostic().1);
+        app.dev = json!({"input":{"def":"mic"}});
+        app.o["input"] = json!("");
+        app.o["output"] = json!("");
+        app.meter = json!({"capturing":true});
+        app.listen = false;
+        app.mute = false;
+        assert!(app.diagnostic().1);
+        app.o["output"] = json!("on");
+        assert!(!app.diagnostic().1);
+    }
+    #[test]
+    fn tray_preset_and_settings() {
+        let (_, mut app, _) = harness("tray19");
+        app.custom.clear();
+        app.o["confirmChange"] = json!(true);
+        app.f["eq"] = json!(2);
+        app.base["eq"] = json!(0);
+        tray::select(&mut app, 100);
+        assert_eq!(app.menu, "unsaved");
+        assert_eq!(app.pending["name"], "Neutral");
+        app.close();
+        app.f = app.base.clone();
+        tray::select(&mut app, 119);
+        assert_eq!(app.name, "Gaming Clear");
+        tray::select(&mut app, 6);
+        assert_eq!(app.setting, Some(0));
+    }
+    #[test]
+    fn tray_exit_overrides_hide_and_survives_redraw_order() {
+        let (_, mut app, _) = harness("tray-exit");
+        TRAY.set(true);
+        app.o["close"] = json!(true);
+        assert!(app.should_hide_on_close(true));
+        for close_first in [true, false] {
+            app.quit = false;
+            EXIT_REQUESTED.set(true);
+            assert!(!app.should_hide_on_close(close_first));
+            assert!(app.quit);
+            assert!(!app.should_hide_on_close(true));
+            assert!(app.quit);
+        }
+        TRAY.set(false);
+    }
+    #[test]
     fn tray_dispatch_without_repaint() {
         let (_, mut app, rx) = harness("tray");
         NOTICES.set(0);
@@ -3520,11 +4072,21 @@ mod test_host {
         assert_eq!(NOTICES.get(), 0);
         app.o["alerts"] = json!(false);
         app.sync();
+        assert!(dispatch_background((), 1));
+        assert_eq!(NOTICES.get(), 0);
+        app.reconcile_tray();
+        app.o["shortcutNotices"] = json!(true);
+        app.sync();
         assert!(dispatch_background((), 0));
         assert_eq!(NOTICES.get(), 1);
         app.reconcile_tray();
-        app.change_mute();
+        HOT.set(1);
+        app.apply_shortcuts();
         assert_eq!(NOTICES.get(), 2);
+        for slot in [1, 2] {
+            assert!(dispatch_background((), slot));
+        }
+        assert_eq!(NOTICES.get(), 4);
         BACKGROUND.with(|s| s.take());
         assert!(!dispatch_background((), 0));
     }
@@ -3557,6 +4119,85 @@ mod test_host {
         assert_eq!(app.d["presets"], factory);
         assert_eq!(app.name, "Neutral");
         assert!(app.pending.is_null() && app.menu.is_empty());
+    }
+    #[test]
+    fn undo_restores_saved_preset() {
+        let (_, mut app, _) = harness("undo17");
+        app.name = "Test preset".into();
+        app.custom = vec![json!({"name":app.name,"state":app.f})];
+        let before = app.custom.clone();
+        app.remove_personal(0);
+        assert!(app.custom.is_empty());
+        app.undo_delete();
+        assert_eq!(app.custom, before);
+        assert_eq!(app.name, "Test preset");
+    }
+    #[test]
+    fn preset_modal_actions() {
+        let (ctx, mut app, _) = harness("personal_modals");
+        app.custom.clear();
+        for (mode, offset) in [
+            ("create", 320.),
+            ("rename", 320.),
+            ("overwrite", 320.),
+            ("delete", 44.),
+            ("delete", 320.),
+        ] {
+            app.menu = mode.into();
+            if mode != "create" {
+                app.target_preset = Some(0);
+            }
+            if mode == "create" {
+                app.save_as = Some("First".into());
+            }
+            if mode == "rename" {
+                app.save_as = Some("Second".into());
+            }
+            if mode == "overwrite" {
+                app.f["eq"] = json!(2);
+            }
+            let frame = |app: &mut App, events: Vec<Event>| {
+                let _ = ctx.run(
+                    RawInput {
+                        screen_rect: Some(r(0., 0., 1250., 790.)),
+                        events,
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        if !app.menu.is_empty() {
+                            app.popup(ctx);
+                        }
+                    },
+                );
+            };
+            for _ in 0..3 {
+                frame(&mut app, vec![]);
+            }
+            let rect = ctx.memory(|m| m.area_rect(Id::new("unsaved_dialog")).unwrap());
+            assert!(rect.center().distance(pos2(625., 395.)) < 2., "{rect:?}");
+            let pos = pos2(rect.left() + 25. + offset, rect.bottom() - 43.);
+            for pressed in [true, false] {
+                frame(
+                    &mut app,
+                    vec![
+                        Event::PointerMoved(pos),
+                        Event::PointerButton {
+                            pos,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ],
+                );
+            }
+            assert!(app.menu.is_empty(), "{mode}");
+            match mode {
+                "create" => assert_eq!(app.name, "First"),
+                "rename" => assert_eq!(app.name, "Second"),
+                "overwrite" => assert_eq!(app.custom[0]["state"]["eq"], 2),
+                _ => assert_eq!(app.custom.len(), if offset < 100. { 1 } else { 0 }),
+            }
+        }
     }
     #[test]
     fn unsaved_modal_actions() {
@@ -3634,7 +4275,10 @@ mod test_host {
         let links = std::cell::RefCell::new(Vec::new());
         let click = |a: &mut App, x, y| {
             let p = pos2(x, y);
-            for pressed in [None, Some(true), Some(false), None, None] {
+            for pressed in [None, Some(true), Some(false), None, None]
+                .into_iter()
+                .chain(std::iter::repeat_n(None, if y == 35. { 14 } else { 0 }))
+            {
                 let mut events = vec![Event::PointerMoved(p)];
                 if let Some(pressed) = pressed {
                     events.push(Event::PointerButton {
@@ -3738,16 +4382,41 @@ mod test_host {
         click(&mut app, 525., 528.);
         click(&mut app, a.left() + 60., a.top() + 24.);
         assert_eq!(app.o["channel"], 0);
-        click(&mut app, 1027., 467.);
+        assert_eq!(app.o["compact"], true);
+        click(&mut app, 944., 467.);
         assert_eq!(app.o["volume"], 50);
+        app.setting = Some(3);
+        app.o["alerts"] = json!(true);
+        click(&mut app, 1070., 497.);
+        assert_eq!(app.o["shortcutNotices"], true);
+        assert_eq!(app.o["alerts"], false);
+        click(&mut app, 1070., 395.);
+        assert_eq!(app.o["shortcutNotices"], false);
         app.setting = Some(1);
-        for mode in [0, 4, 1, 4] {
+        click(&mut app, 36., 35.);
+        assert_eq!(app.o["compact"], false);
+        click(&mut app, 36., 35.);
+        assert_eq!(app.o["compact"], true);
+        assert_eq!(app.setting, Some(1));
+        click(&mut app, 327., 395.);
+        assert_eq!(app.menu, "mode");
+        assert!((app.pos.x - 309.).abs() < 1.);
+        app.close();
+        click(&mut app, 36., 283.);
+        assert_eq!(app.setting, Some(2));
+        click(&mut app, 36., 234.);
+        assert_eq!(app.setting, Some(1));
+        click(&mut app, 36., 35.);
+        assert_eq!(app.o["compact"], false);
+        for mode in [0, 5, 4, 1, 4] {
             click(&mut app, 520., 395.);
             assert_eq!(app.menu, "mode");
             let a = menu_rect(&app);
             assert!(a.height() >= 190., "Buffer Mode shrank to {a:?}");
             click(&mut app, 520., a.top() + 25. + 37. * mode as f32);
             assert_eq!(app.o["mode"], mode);
+            app.sync();
+            assert_eq!(app.last["patch"]["ultra"], mode == 5);
             assert!(app.menu.is_empty());
         }
         click(&mut app, 564., 446.);
@@ -3807,12 +4476,24 @@ mod test_host {
         assert!(app.menu.is_empty());
         app.rec = None;
         app.setting = None;
+        click(&mut app, 36., 35.);
+        assert_eq!(app.o["compact"], true);
         click(&mut app, 220., 85.);
         assert_eq!(app.menu, "presets");
         let a = menu_rect(&app);
         assert!(a.width() <= 525., "{a:?}");
         app.close();
-        app.o["compact"] = json!(false);
+        click(&mut app, 36., 35.);
+        assert_eq!(app.o["compact"], false);
+        app.tab = 2;
+        app.sel[2] = 0;
+        for row in [1, 2, 0] {
+            click(&mut app, 399., 418.);
+            assert_eq!(app.menu, "effect");
+            let a = menu_rect(&app);
+            click(&mut app, a.left() + 55., a.top() + 25. + row as f32 * 37.);
+            assert_eq!(noise(&app.f), row);
+        }
         app.tab = 3;
         for row in [0, 1, 0] {
             click(&mut app, 399., 418.);
@@ -3946,6 +4627,41 @@ mod test_host {
         }
     }
     #[test]
+    fn toast_stress() {
+        let (ctx, mut app, _) = harness("toast-memory");
+        let skin = app.skin.clone();
+        for i in 0..1200 {
+            if i % 12 == 0 {
+                app.toast("Preset saved");
+            }
+            app.toast_start = Instant::now() - Duration::from_millis((i % 12) * 20);
+            let _ = ctx.run(
+                RawInput {
+                    screen_rect: Some(r(0., 0., 1250., 790.)),
+                    ..Default::default()
+                },
+                |ctx| {
+                    CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                        app.island(&mut Canvas {
+                            ui,
+                            skin: &skin,
+                            disabled: false,
+                        });
+                    });
+                },
+            );
+            if i == 299 || i == 1199 {
+                if let Ok(stats) = fs::read_to_string("/proc/self/status") {
+                    println!(
+                        "frame {i}: {:?}",
+                        stats.lines().find(|l| l.starts_with("VmRSS:"))
+                    );
+                }
+            }
+        }
+        assert!(app.tip.len() < 64);
+    }
+    #[test]
     fn panels() {
         let ctx = Context::default();
         let path = std::env::temp_dir()
@@ -3961,45 +4677,63 @@ mod test_host {
             None,
             path,
         );
-        for compact in [false, true] {
-            app.o["compact"] = json!(compact);
-            for page in 0..12 {
-                app.setting = (page >= 6).then(|| page - 6);
-                app.tab = page.min(5);
-                for i in 0..if page == 0 {
-                    3
-                } else {
-                    list(&app.d["groups"][app.tab]).len().max(1)
-                } {
-                    if page == 0 {
-                        app.f["eq"] = json!(i)
+        // Check both the idle line and an active waveform on every panel.
+        for active in [false, true] {
+            app.meter = if active {
+                json!({"peak":0.2,"wave":[128,-64,28,60]})
+            } else {
+                Value::Null
+            };
+            for compact in [false, true] {
+                app.o["compact"] = json!(compact);
+                for page in 0..12 {
+                    app.setting = (page >= 6).then(|| page - 6);
+                    app.tab = page.min(5);
+                    for i in 0..if page == 0 {
+                        3
                     } else {
-                        app.sel[app.tab] = i
-                    }
-                    let skin = app.skin.clone();
-                    let output = ctx.run(
-                        RawInput {
-                            screen_rect: Some(r(0., 0., 1250., 790.)),
-                            ..Default::default()
-                        },
-                        |ctx| {
-                            CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
-                                app.draw(&mut Canvas {
-                                    ui,
-                                    skin: &skin,
-                                    disabled: false,
-                                })
-                            });
-                        },
-                    );
-                    assert!(output.shapes.len() > 50);
-                    for shape in output.shapes {
-                        let rect = shape.shape.visual_bounding_rect();
-                        assert!(
-                            rect == Rect::NOTHING || rect.is_finite(),
-                            "{page} {i} {rect:?} {:?}",
-                            shape.shape
+                        list(&app.d["groups"][app.tab]).len().max(1)
+                    } {
+                        if page == 0 {
+                            app.f["eq"] = json!(i)
+                        } else {
+                            app.sel[app.tab] = i
+                        }
+                        let skin = app.skin.clone();
+                        let output = ctx.run(
+                            RawInput {
+                                screen_rect: Some(r(0., 0., 1250., 790.)),
+                                ..Default::default()
+                            },
+                            |ctx| {
+                                CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                                    app.draw(&mut Canvas {
+                                        ui,
+                                        skin: &skin,
+                                        disabled: false,
+                                    })
+                                });
+                            },
                         );
+                        if active {
+                            assert!(output.shapes.len() > 205);
+                        }
+                        assert!(output
+                            .shapes
+                            .iter()
+                            .any(|s| matches!(s.shape, Shape::Text(_))));
+                        assert!(output
+                            .shapes
+                            .iter()
+                            .any(|s| matches!(s.shape, Shape::Rect(_))));
+                        for shape in output.shapes {
+                            let rect = shape.shape.visual_bounding_rect();
+                            assert!(
+                                rect == Rect::NOTHING || rect.is_finite(),
+                                "{page} {i} {rect:?} {:?}",
+                                shape.shape
+                            );
+                        }
                     }
                 }
             }

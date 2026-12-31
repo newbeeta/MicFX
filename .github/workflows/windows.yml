@@ -48,11 +48,11 @@ jobs:
           path: release/
           if-no-files-found: error
   publish-installer:
-    if: github.repository == 'newbeeta/MicFX' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.head_commit.message == 'Publish MicFX installer 0.7.2.10'
+    if: github.repository == 'newbeeta/MicFX' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.head_commit.message == 'Publish MicFX installer 0.7.2.20'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    concurrency: micfx-native-preview-10
+    concurrency: micfx-native-preview-20
     steps:
       - name: Publish the tested Windows package
         env:
@@ -60,17 +60,21 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=native-preview-10
+          tag=native-preview-20
           if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
-          gh api "repos/$GH_REPO/git/blobs/40ce3bd7dbd54b2db8fc0db4ff4d987f28ee7845" --jq .content | base64 -d > MicFX-Installer.exe
-          echo '3270b07630c1a5db61099afb15971dc04f5a2a342673560707faf31025f9a459  MicFX-Installer.exe' > SHA256SUMS.txt
+          gh api "repos/$GH_REPO/git/blobs/4e78117173466f034852f90d123795cfbf1ba2c7" --jq .content | base64 -d > MicFX-Installer.exe
+          echo '8f7e0f573bd213cd49dea084b11724cb574b0dc343f6425df15c0ad6cb64526d  MicFX-Installer.exe' > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           cp MicFX-Installer.exe MicFX-Setup.exe
           sha256sum MicFX-Setup.exe >> SHA256SUMS.txt
           gh release create "$tag" --target "$GITHUB_SHA" --latest --title 'MicFX' \
-            --notes 'Download [MicFX-Installer.exe](https://github.com/newbeeta/MicFX/releases/download/native-preview-10/MicFX-Installer.exe) for Windows 10/11 x64. Close MicFX before installing. The setup screen shows the version. This installer is unsigned. Select VB-CABLE only if you need a virtual microphone and do not have the driver installed. The compatibility download is identical and supports older updaters.
+            --notes 'Download [MicFX-Installer.exe](https://github.com/newbeeta/MicFX/releases/download/native-preview-20/MicFX-Installer.exe) for Windows 10/11 x64. Close MicFX before installing. The setup screen shows the version. This installer is unsigned. Select VB-CABLE only if you need a virtual microphone and do not have the driver installed. The compatibility download is identical and supports older updaters.
 
           Unduh MicFX-Installer.exe untuk Windows 10/11 x64. Tutup MicFX sebelum memasang. Versi tertera di layar awal setup. Installer belum ditandatangani secara digital. Pilih VB-CABLE jika kamu memerlukan mikrofon virtual dan belum memasang drivernya. File kompatibilitas berisi installer yang sama untuk pembaruan dari versi lama.
+
+          This release adds AI Gaming and AI Quality in Noise Control, WAV recovery and clearer microphone and effects status in the system tray.
+
+          Rilis ini menambahkan AI Gaming dan AI Quality di Noise Control, pemulihan rekaman WAV, serta status mikrofon dan efek di system tray.
 
           [FAQ](https://micfx.pages.dev/#faq)' \
             MicFX-Installer.exe 'MicFX-Setup.exe#Compatibility update' SHA256SUMS.txt

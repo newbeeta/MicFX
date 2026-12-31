@@ -142,6 +142,7 @@ impl Wave {
             path,
         };
         me.header()?;
+        File::create_new(me.path.with_extension("micfx-pending"))?;
         Ok(me)
     }
     fn header(&mut self) -> io::Result<()> {
@@ -188,7 +189,7 @@ impl Wave {
             }
         }
         self.len += b;
-        if self.len % 960000 < b {
+        if self.len % (self.rate * (self.bits as u32 / 4)) < b {
             self.header()?
         }
         Ok(())
@@ -197,7 +198,9 @@ impl Wave {
         if let Some(mut conv) = self.converter.take() {
             self.encode(&conv.convert(&[], true))?;
         }
-        self.header()
+        self.header()?;
+        self.writer.get_ref().sync_all()?;
+        fs::remove_file(self.path.with_extension("micfx-pending"))
     }
 }
 impl Drop for Wave {
@@ -262,3 +265,6 @@ mod tests {
         }
     }
 }
+
+#[path = "recovery.rs"]
+pub mod recovery;

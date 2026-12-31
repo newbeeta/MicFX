@@ -3,7 +3,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{path::PathBuf, sync::mpsc};
 
-const BUILD: u32 = 10;
+const BUILD: u32 = 20;
 #[derive(Clone, Debug)]
 struct Release {
     build: u32,
@@ -132,7 +132,7 @@ fn perform(state: State) -> Result<State, &'static str> {
     }
 }
 impl Updater {
-    pub fn show(&mut self, c: &mut Canvas, busy: bool, quit: &mut bool) {
+    pub fn show(&mut self, c: &mut Canvas, busy: bool, quit: &mut bool, dx: f32) {
         if let Some(rx) = &self.job {
             match rx.try_recv() {
                 Ok(result) => {
@@ -146,8 +146,8 @@ impl Updater {
                 _ => (),
             }
         }
-        c.line(292., 536., 1200., 536., 1., L);
-        c.text(292., 573., format!("MicFX · 0.7.2.{BUILD}"), 16., W);
+        c.line(292. + dx, 536., 1200., 536., 1., L);
+        c.text(292. + dx, 573., format!("MicFX · 0.7.2.{BUILD}"), 16., W);
         let (label, status) = match &self.state {
             State::Available(r) => (
                 "Download Update",
@@ -171,7 +171,7 @@ impl Updater {
             State::Note(text) => ("Check for Updates", text.to_string()),
             State::Idle => ("Check for Updates", "GitHub Releases".into()),
         };
-        let a = r(292., 596., 194., 40.);
+        let a = r(292. + dx, 596., 194., 40.);
         let blocked = self.job.is_some() || (busy && matches!(self.state, State::Ready(..)));
         c.rect(a, 9, if blocked { M } else { W });
         c.button_text(
@@ -186,7 +186,7 @@ impl Updater {
                 label
             },
         );
-        c.text(508., 621., status, 14., M);
+        c.text(508. + dx, 621., status, 14., M);
         if !blocked && c.click(a, label) {
             #[cfg(windows)]
             match &self.state {
@@ -242,10 +242,10 @@ mod tests {
     use serde_json::json;
     #[test]
     fn preview_only_and_integrity() {
-        let mut data = json!([{"draft":false,"tag_name":"v9.0.0"},{"draft":false,"tag_name":"native-preview-10"},{"draft":true,"tag_name":"native-preview-12"}]);
+        let mut data = json!([{"draft":false,"tag_name":"v9.0.0"},{"draft":false,"tag_name":"native-preview-20"},{"draft":true,"tag_name":"native-preview-22"}]);
         assert!(candidate(&data).unwrap().is_none());
         let bytes = b"MZpreview";
-        data.as_array_mut().unwrap().push(json!({"draft":false,"tag_name":"native-preview-11","assets":[{"state":"uploaded","browser_download_url":"https://github.com/newbeeta/MicFX/releases/download/native-preview-11/MicFX-Installer.exe","size":bytes.len(),"digest":format!("sha256:{:x}",Sha256::digest(bytes))}]}));
+        data.as_array_mut().unwrap().push(json!({"draft":false,"tag_name":"native-preview-21","assets":[{"state":"uploaded","browser_download_url":"https://github.com/newbeeta/MicFX/releases/download/native-preview-21/MicFX-Installer.exe","size":bytes.len(),"digest":format!("sha256:{:x}",Sha256::digest(bytes))}]}));
         let r = candidate(&data).unwrap().unwrap();
         assert!(r.url.ends_with("/MicFX-Installer.exe"));
         let _available = State::Available(r.clone());

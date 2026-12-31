@@ -1,10 +1,13 @@
+Target amd64-unicode
 Unicode True
+CRCCheck force
+ShowInstDetails show
 !include "MUI2.nsh"
 !include "x64.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
 Name "MicFX"
-!define VERSION "0.7.2.10"
+!define VERSION "0.7.2.20"
 OutFile "MicFX-Installer.exe"
 InstallDir "$LOCALAPPDATA\Programs\MicFXNativePreview"
 
@@ -28,13 +31,30 @@ VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 MicFX"
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\MicFX.exe"
-!define MUI_FINISHPAGE_RUN_NOTCHECKED
+!define MUI_FINISHPAGE_RUN_TEXT "Launch MicFX"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+!macro SetupLog line
+ FileOpen $9 "$TEMP\MicFX-Setup.log" a
+ FileSeek $9 0 END
+ FileWrite $9 "MicFX ${VERSION} x64 - ${line}$\r$\n"
+ FileClose $9
+!macroend
+
+Function .onInstFailed
+ !insertmacro SetupLog "Installation failed"
+ MessageBox MB_OK|MB_ICONSTOP "MicFX installation failed. Close MicFX in the system tray and check the setup details." /SD IDOK
+FunctionEnd
+
+Function .onInstSuccess
+ !insertmacro SetupLog "Installation completed"
+FunctionEnd
+
 Function .onInit
+!insertmacro SetupLog "Setup started"
 ${IfNot} ${RunningX64}
  MessageBox MB_OK "MicFX requires 64-bit Windows."
  Abort
@@ -53,13 +73,15 @@ ${If} $1 == "/MICFXUPDATE"
 ${EndIf}
 FindWindow $0 "" "MicFX Native Preview"
 ${If} $0 != 0
- MessageBox MB_OK "Close MicFX using Menu > Exit before installing."
+ !insertmacro SetupLog "MicFX still running"
+ MessageBox MB_OK|MB_TOPMOST "Close MicFX using Menu > Exit before installing." /SD IDOK
  Abort
 ${EndIf}
 FunctionEnd
 
 Section "MicFX application" main
 SectionIn RO
+!insertmacro SetupLog "Installing application"
 SetOutPath "$INSTDIR"
 File "dist\MicFX.exe"
 File "dist\README.txt"

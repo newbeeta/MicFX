@@ -95,8 +95,12 @@ Optional display name — Microphone (MicFX)
   has focus to compare, then release. Ctrl + Alt + M toggles mute,
   Ctrl + Alt + N toggles FX Power and Ctrl + Alt + B toggles Monitor.
   These three global shortcuts also work in the system tray. Change them
-  in Settings > Shortcuts & Alerts. Turn on Mute Notifications to silence
-  mute and unmute alerts.
+  in Settings > Shortcuts & Alerts. Enable Shortcut Notifications there
+  for Windows alerts (off by default). Mute Notifications silences them.
+  Hover over the tray icon for status. Right-click to switch presets,
+  toggle effects, mute or monitoring, open Settings or exit.
+  Blue means effects on, gray means off, orange means no mic, red means
+  muted. A red dot indicates recording.
   Waveform is the default. Click it to choose another visualizer.
 
   Use Settings > Help > Check for Updates, then Download Update.
@@ -122,7 +126,7 @@ Optional display name — Microphone (MicFX)
                         Check your voice app's attenuation settings too.
   Shortcut conflict     Free the shortcut and click Retry, or change it.
 
-By default X hides MicFX in the tray. Settings > Exit MicFX stops the
+By default X hides MicFX in the tray. Exit MicFX in Settings or the tray stops the
 audio stream. MicFX mute affects only audio sent by MicFX.
 Session backup — %LOCALAPPDATA%\MicFX\state.json
 Completely exit MicFX before copying session files.
@@ -238,7 +242,11 @@ Nama tampilan opsional — Microphone (MicFX)
   Tekan Ctrl + Alt + M untuk mute, Ctrl + Alt + N untuk FX Power dan
   Ctrl + Alt + B untuk Monitor. Ubah shortcut global melalui Settings >
   Shortcuts & Alerts. Ketiga shortcut global tetap aktif di system tray.
-  Aktifkan Mute Notifications untuk membisukan notifikasi mute dan unmute.
+  Aktifkan Shortcut Notifications untuk notifikasi Windows (default mati).
+  Mute Notifications membisukannya. Arahkan kursor ke ikon untuk melihat
+  status. Klik kanan untuk ganti preset, atur efek, mute atau monitor,
+  buka Settings atau keluar. Biru berarti efek aktif, abu-abu efek mati,
+  oranye mikrofon terputus, merah mute. Titik merah menandai rekaman.
   Klik Waveform untuk memilih visualisasi lain.
 
   Buka Settings > Help > Check for Updates, lalu klik Download Update.
@@ -265,7 +273,7 @@ Nama tampilan opsional — Microphone (MicFX)
                        Cek juga pengaturan peredaman di aplikasi panggilan.
   Shortcut bentrok     Bebaskan shortcut lalu klik Retry atau ganti tombol.
 
-Secara bawaan, X menyembunyikan MicFX ke tray. Settings > Exit MicFX
+Secara bawaan, X menyembunyikan MicFX ke tray. Exit MicFX di Settings atau tray
 menghentikan pengiriman suara. Mute hanya memengaruhi suara dari MicFX.
 Lokasi cadangan sesi — %LOCALAPPDATA%\MicFX\state.json
 Keluar sepenuhnya dari MicFX sebelum menyalin file sesi.
@@ -273,3 +281,61 @@ Keluar sepenuhnya dari MicFX sebelum menyalin file sesi.
 VB-CABLE dibuat oleh VB-Audio • https://www.vb-cable.com/
 VB-CABLE merupakan donationware. Dukungan melalui donasi sangat dihargai.
 Lisensi dan dukungan • https://vb-audio.com/Services/licensing.htm
+
+Performance and routing
+----------------------------
+Settings > Performance > Low Latency requests a short audio period when
+supported. The estimate includes buffers and DSP, not external app delays.
+AI Quality adds 20 ms. Use Balanced if you hear dropouts.
+With FX enabled, a stereo peak guard limits the processed signal to -1 dBFS.
+Lower hardware gain if your microphone already clips before processing.
+Check Settings > Audio Devices for routing status. Reconnect the selected
+device after a dropout. Restart recording or calibration if interrupted.
+
+Performa dan koneksi audio
+----------------------------
+Settings > Performance > Low Latency meminta periode audio pendek jika
+didukung perangkat. Estimasi mencakup buffer dan DSP, tanpa delay aplikasi
+lain. AI Quality menambah 20 ms. Jika suara patah, pilih Balanced.
+Saat FX aktif, puncak sinyal keluaran dibatasi hingga -1 dBFS. Turunkan
+gain mikrofon jika sinyal masuk sudah pecah.
+Cek status koneksi di Settings > Audio Devices. Sambungkan kembali perangkat
+yang dipilih. Mulai ulang rekaman atau kalibrasi yang terputus.
+
+Recording Recovery
+------------------
+MicFX checks the current recording folder at startup. To recheck a folder,
+select it in Settings > Recording and click Check now. Keep the matching
+.micfx-pending file with an interrupted recording. A recovered copy ends
+in .recovered.wav. The original stays untouched. Only complete frames that
+reached disk can be recovered. Recording does not resume automatically.
+
+Pemulihan Rekaman
+-----------------
+MicFX memeriksa folder rekaman saat dibuka. Untuk memeriksa folder lain,
+pilih folder di Settings > Recording lalu klik Check now. Biarkan file
+.micfx-pending bersama rekaman yang terputus. Salinan hasil pemulihan
+berakhiran .recovered.wav. File asli tetap utuh. Hanya frame lengkap yang
+sudah tertulis di disk yang dapat dipulihkan. Rekaman tidak lanjut otomatis.
+
+Gaming audio
+------------
+Enable Restoration > Noise Control and choose Noise Reduction, AI Gaming
+or AI Quality. Save the preset to retain your selection. Set Ultra Low Latency
+separately in Settings > Performance. AI Gaming uses the previous RNNoise
+analysis to control three frequency bands in the live signal. Sudden
+noises can pass through. AI Quality uses the denoised audio directly.
+Ultra Low requests the shortest supported period and replaces limiter
+lookahead with sample peak limiting. Choose Low Latency if sound breaks up.
+The estimate excludes VB-CABLE's internal buffering and receiving apps.
+
+Audio untuk bermain game
+------------------------
+Aktifkan Restoration > Noise Control. Pilih Noise Reduction, AI Gaming,
+atau AI Quality. Simpan preset untuk menyimpan mode. Pilih Ultra Low Latency
+secara terpisah di Settings > Performance. AI Gaming memakai analisis RNNoise
+terakhir untuk mengatur tiga pita frekuensi suara langsung. Noise mendadak
+bisa lolos. AI Quality memakai suara hasil pemrosesan RNNoise langsung.
+Ultra Low meminta periode terpendek yang didukung dan memakai pembatas
+puncak sampel tanpa lookahead. Pilih Low Latency jika suara patah-patah.
+Estimasi tidak mencakup buffer internal VB-CABLE dan aplikasi penerima.
