@@ -125,6 +125,7 @@ static TRAY:Cell<bool>=const{Cell::new(false)};
 #[cfg(windows)]
 use crate::audio::Command;
 use crate::{model::*, skin::*};
+use crate::voice_test::Action as VoiceAction;
 use eframe::egui::{Key as EKey, *};
 #[cfg(windows)]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -251,9 +252,14 @@ unsafe extern "system" fn hook(
         WM_HOTKEY if (1..=3).contains(&wp.0) => {
             dispatch_key(h, wp.0 - 1);
         }
-        WM_SIZE | WM_DPICHANGED => {
+        WM_SIZE | WM_SHOWWINDOW | WM_DPICHANGED => {
             let result = DefSubclassProc(h, msg, wp, lp);
-            round_window(h);
+            if msg != WM_SHOWWINDOW { round_window(h); }
+            if (msg == WM_SHOWWINDOW && wp.0 != 0) || (msg == WM_SIZE && wp.0 != 1) {
+                WAKE.with(|cell| {
+                    if let Some(ctx) = cell.borrow().as_ref() { ctx.request_repaint(); }
+                });
+            }
             return result;
         }
         WM_TRAY => {
@@ -339,6 +345,7 @@ struct App {
     dev: Value,
     meter: Value,
     rec: Option<Instant>,
+    voice_open: bool,
     recovery: Option<mpsc::Receiver<String>>,
     recovery_note: String,
     tx: mpsc::Sender<Command>,
@@ -370,15 +377,16 @@ struct App {
 }
 #[derive(Default)]
 struct Calibration {
+    issue: Option<crate::dsp::calibration::Issue>,
+    details: bool,
+    clipped: bool,
     open: bool,
     levels: Vec<f32>,
     retry: Option<f32>,
-    voice: f32,
+    pending: Option<mpsc::Receiver<crate::dsp::calibration::Analysis>>,
     play: &'static str,
     profile: usize,
-    room: Vec<f32>,
-    normal: Vec<f32>,
-    peak: f32,
+
     result: Value,
     started: Option<Instant>,
 }
@@ -424,6 +432,7 @@ impl App {
             font.family = FontFamily::Name("regular".into());
             font.size *= 1.05
         }
+        style.interaction.tooltip_delay = 0.5;
         style.visuals.widgets.hovered.weak_bg_fill = Color32::TRANSPARENT;
         cc.egui_ctx.set_style(style);
         for (i, (_, mods, key)) in SHORTCUTS.iter().copied().enumerate() {
@@ -466,6 +475,7 @@ impl App {
     ) -> Self {
         let d = data();
         let mut o = d["opts0"].clone();
+        o["tooltips"] = json!(true);
         let _ = fs::create_dir_all(path.parent().unwrap());
         let mut v: Value = fs::read(&path)
             .or_else(|_| fs::read(path.with_file_name("state.json")))
@@ -547,6 +557,7 @@ impl App {
             dev: Value::Null,
             meter: Value::Null,
             rec: None,
+            voice_open: false,
             recovery: None,
             recovery_note: String::new(),
             tx,
@@ -754,7 +765,7 @@ impl App {
             ""
         };
         let bypass = self.bypass();
-        let cfg = json!({"input":input,"output":out,"monitor":mon,"fx":self.fx,"listen":self.listen,"mute":self.mute,"channel":o["channel"],"low_latency":matches!(ix(&o["mode"]),1|5),"buffer":buffer_samples(o),"volume":num(&o["volume"])/100.,"transition":format!("{:?}{}",bypass,self.f["eq"]),"patch":self.live_patch(&self.f,bypass)});
+        let cfg = json!({"input":input,"output":out,"monitor":mon,"fx":self.fx,"listen":self.listen,"mute":self.mute,"channel":o["channel"],"low_latency":matches!(ix(&o["mode"]),1|5),"buffer":buffer_samples(o),"volume":num(&o["volume"])/100.,"transition":format!("{:?}:{}:{}:{}:{}:{}:{}",bypass,self.f["eq"],self.name,self.side,self.f["on"],self.f["types"],noise(&self.f)),"patch":self.live_patch(&self.f,bypass)});
         if cfg != self.last {
             self.send(Command::Config(cfg.clone()));
             self.last = cfg;
@@ -820,10 +831,10 @@ impl App {
     fn should_hide_on_close(&mut self, close: bool) -> bool {
         // Explicit exit wins even when close and repaint arrive separately.
         self.quit |= EXIT_REQUESTED.replace(false);
-        close && !self.quit && self.o["close"] == true && TRAY.get()
+        close && !self.quit && TRAY.get()
     }
     fn hide(&mut self, ctx: &Context) {
-        if TRAY.get() && self.o["close"] == true {
+        if TRAY.get() {
             unsafe {
                 let _ = ShowWindow(self.h, SW_HIDE);
             }
@@ -926,14 +937,18 @@ pub fn run() {
 }
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
-        let win = ctx.input(|i| i.viewport().inner_rect);
+        #[cfg(windows)]
+        let visible = unsafe { crate::render_visuals(IsWindowVisible(self.h).as_bool(), IsIconic(self.h).as_bool()) };
+        #[cfg(not(windows))]
+        let visible = true;
+        let win = ctx.input(|i| i.viewport().inner_rect).filter(|_| visible);
         if let Some(w) = win {
             let scale = (w.width() / 1250.).min(w.height() / 790.);
             if (scale - 1.).abs() > 0.003 {
                 ctx.set_zoom_factor(ctx.zoom_factor() * scale)
             }
         }
-        ctx.request_repaint_after(Duration::from_millis(33));
+        if visible { ctx.request_repaint_after(Duration::from_millis(33)); }
         if let Some(rx) = &self.recovery {
             let note = match rx.try_recv() {
                 Ok(note) => Some(note),
@@ -951,18 +966,26 @@ impl eframe::App for App {
         while let Ok(v) = self.rx.try_recv() {
             match st(&v["event"]) {
                 "devices" => {
-                    if resolve(&self.dev["input"], &self.o["input"])
-                        != resolve(&v["input"], &self.o["input"])
-                    {
+                    let changed = resolve(&self.dev["input"], &self.o["input"])
+                        != resolve(&v["input"], &self.o["input"]);
+                    let monitor_changed = resolve(&self.dev["output"], &self.o["monitor"])
+                        != resolve(&v["output"], &self.o["monitor"]);
+                    if changed {
                         self.channels = 0;
                     }
                     self.dev = v;
-                    if self.cal.open && self.cal.started.is_some() {
+                    if (changed || monitor_changed) && self.cal.open && (self.cal.started.is_some() || self.cal.issue.is_some()) {
                         self.begin_cal(self.cal.profile);
                         self.toast("Audio devices changed. Please restart calibration.")
                     }
                 }
+                "voiceExpired" => {
+                    self.voice_open = false;
+                    self.meter["voice"] = Value::Null;
+                    self.toast("Voice Test sample cleared after 5 minutes.");
+                }
                 "lost" => {
+                    self.voice_open = false;
                     self.meter["capturing"] = json!(false);
                     self.channels = 0;
                     if self.cal.open {
@@ -1010,7 +1033,10 @@ impl eframe::App for App {
                         self.clip_until = Instant::now() + Duration::from_millis(850);
                     }
                     self.meter = v;
-                    if self.cal.started.is_some() {
+                    if self.cal.issue.is_some() && (self.mute || !self.fx) {
+                        self.begin_cal(self.cal.profile);
+                        self.toast("Calibration interrupted");
+                    } else if self.cal.started.is_some() {
                         self.measure()
                     }
                 }
@@ -1041,8 +1067,20 @@ impl eframe::App for App {
         if self.quit {
             ctx.send_viewport_cmd(ViewportCommand::Close)
         }
+        // Service device changes, tray commands and hotkeys without drawing.
+        if !visible {
+            self.held = false;
+            self.dragging = false;
+            self.sync();
+            #[cfg(windows)]
+            tray::refresh(self);
+            self.persist();
+            return;
+        }
         if ctx.input(|i| i.key_pressed(EKey::Escape)) {
-            if self.menu.is_empty() && self.cal.open {
+            if self.menu.is_empty() && self.voice_open {
+                self.exit_voice()
+            } else if self.menu.is_empty() && self.cal.open {
                 self.end_cal()
             } else if self.menu.is_empty() {
                 self.setting = None
@@ -1068,9 +1106,7 @@ impl eframe::App for App {
                 disabled: !self.menu.is_empty(),
             };
             self.draw(&mut c);
-            if self.menu.is_empty() && !self.cal.open {
-                c.footer_hint()
-            }
+            c.footer_hint(self.voice_open, self.o["lang"] == 1, self.menu.is_empty() && !self.cal.open && self.o["tooltips"] == true);
             if self.o["clip"] == true && self.clip_until > Instant::now() {
                 c.text(1165., 135., "CLIP", 13., RED)
             }
@@ -1162,20 +1198,14 @@ impl App {
                     "Close",
                 ][i],
             ) {
-                if self.cal.open {
+                if self.cal.open && i < 2 {
                     self.end_cal()
                 }
                 match i {
                     0 => self.change_mute(),
                     1 => self.fx = !self.fx,
                     2 => {
-                        if self.o["tray"] == true && TRAY.get() {
-                            unsafe {
-                                let _ = ShowWindow(self.h, SW_HIDE);
-                            }
-                        } else {
-                            ctx.send_viewport_cmd(ViewportCommand::Minimized(true))
-                        }
+                        ctx.send_viewport_cmd(ViewportCommand::Minimized(true))
                     }
                     _ => self.hide(&ctx),
                 }
@@ -1333,7 +1363,7 @@ impl App {
                     if self.fx {
                         let res = c.hit(
                             r(24., y - 12., 192., 37.),
-                            st(&self.d["tips"][st(k)][ix(&self.o["lang"])]),
+                            st(k),
                         );
                         if let Some(p) = res.interact_pointer_pos() {
                             self.f["b"][i] =
@@ -1398,7 +1428,7 @@ impl App {
             }
             if skip || !self.fx {
                 c.rect(
-                    r(x - 8., 350., 1220. - x, 319.),
+                    r(x - 8., 350., 1220. - x, 338.),
                     6,
                     C::from_black_alpha(140),
                 )
@@ -1412,43 +1442,60 @@ impl App {
         c.icon("Mic", 38., 757., 19., SKY);
         c.fit(58., 762., 208., mic, 14., W);
         c.icon("ChevronDown", 286., 757., 18., W);
-        if c.click(r(16., 735., 292., 44.), mic) {
+        if c.click(r(16., 735., 292., 44.), "input") {
             self.open("input", 16., 731.)
         }
-        c.dot(556., 757., 21., W);
-        if self.rec.is_some() {
-            c.rect(r(548., 749., 16., 16.), 3, RED)
+        if self.voice_open {
+            self.voice_footer(c);
         } else {
-            c.dot(556., 757., 10., RED)
-        }
-        if c.click(r(530., 732., 52., 52.), "Record WAV") {
-            self.send(if self.rec.is_some() {
-                Command::Stop
+            c.dot(517., 757., 21., W);
+            if self.rec.is_some() {
+                c.rect(r(509., 749., 16., 16.), 3, RED)
             } else {
-                Command::Record(
-                    st(&self.o["dir"]).into(),
-                    ix(&self.o["bits"]) as _,
-                    ix(&self.o["sampleRate"]) as u32,
-                )
-            })
-        }
-        let secs = self.rec.map_or(0, |t| t.elapsed().as_secs());
-        c.mid(
-            638.,
-            764.,
-            format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60),
-            18.,
-            if self.rec.is_some() { RED } else { W },
-        );
-        c.icon(
-            "Headphones",
-            719.,
-            757.,
-            25.,
-            if self.listen { B } else { W },
-        );
-        if c.click(r(693., 732., 52., 52.), "Monitor") {
-            self.listen = !self.listen
+                c.dot(517., 757., 10., RED)
+            }
+            if c.click(r(491., 732., 52., 52.), "Record WAV") {
+                self.send(if self.rec.is_some() {
+                    Command::Stop
+                } else {
+                    Command::Record(
+                        st(&self.o["dir"]).into(),
+                        ix(&self.o["bits"]) as _,
+                        ix(&self.o["sampleRate"]) as u32,
+                    )
+                })
+            }
+            let secs = self.rec.map_or(0, |t| t.elapsed().as_secs());
+            c.mid(
+                599.,
+                764.,
+                format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60),
+                18.,
+                if self.rec.is_some() { RED } else { W },
+            );
+            c.icon(
+                "Headphones",
+                680.,
+                757.,
+                25.,
+                if self.listen { B } else { W },
+            );
+            if c.click(r(654., 732., 52., 52.), "Monitor") {
+                self.listen = !self.listen
+            }
+            c.line(715., 747., 715., 767., 1., L);
+            let entry = c.hit(r(724., 733., 64., 48.), "voiceTest");
+            let color = if !c.disabled && entry.hovered() { SKY } else { M };
+            c.mid(756., 754., "Voice", 13., color);
+            c.mid(756., 769., "Test", 13., color);
+            if !c.disabled && entry.clicked() {
+                if self.rec.is_some() {
+                    self.toast("Stop WAV recording before starting Voice Test.");
+                } else {
+                    self.voice_open = true;
+                    self.meter["voice"] = Value::Null;
+                }
+            }
         }
         if self.setting.is_none() && self.fx && !self.bypass()[self.tab] {
             for (i, n) in ["Undo2", "Redo2", "RotateCcw"].iter().enumerate() {
@@ -1466,11 +1513,7 @@ impl App {
                 );
                 if c.click(
                     r(u - 20., 739., 40., 37.),
-                    if self.o["lang"] == 1 {
-                        ["Urungkan", "Ulangi", "Atur ulang tab"][i]
-                    } else {
-                        ["Undo", "Redo", "Reset current tab"][i]
-                    },
+                    ["undo", "redo", "resetTab"][i],
                 ) {
                     match i {
                         0 => {
@@ -1489,6 +1532,71 @@ impl App {
                     }
                 }
             }
+        }
+    }
+    fn exit_voice(&mut self) {
+        self.voice_open = false;
+        self.meter["voice"] = Value::Null;
+        self.send(Command::Voice(VoiceAction::Exit));
+    }
+    fn voice_footer(&mut self, c: &mut Canvas) {
+        let v = &self.meter["voice"];
+        let frames = ix(&v["frames"]);
+        let recording = v["recording"] == true;
+        let action = |a| self.send(Command::Voice(a));
+        let stamp = |frames: usize| format!("00:{:02}", frames / 48000);
+        let end = if recording || frames == 0 {
+            let a = r(474., 739., 168., 36.);
+            c.rect(a, 9, overlay(19));
+            if recording {
+                c.rect(r(511., 751., 12., 12.), 2, RED);
+                c.mid(565., 762., "Stop", 14., W);
+                if c.click(a, "stopSample") { action(VoiceAction::Stop); }
+            } else {
+                c.dot(498., 757., 6., RED);
+                c.mid(568., 762., "Record Sample", 14., W);
+                if c.click(a, "recordSample") { action(VoiceAction::Record); }
+            }
+            c.mid(708., 762., if recording {
+                format!("{} / 00:15", stamp(frames))
+            } else { "Max 15s".to_string() }, 13., M);
+            782.
+        } else {
+            let playing = v["playing"] == true;
+            c.icon("RotateCcw", 421., 757., 22., W);
+            c.dot(421., 757., 3., RED);
+            if c.click(r(401., 737., 40., 40.), "redoSample") { action(VoiceAction::Record); }
+            c.dot(475., 757., 18., W);
+            if playing {
+                for x in [469.,477.] { c.rect(r(x, 750., 4., 14.), 1, K); }
+            } else {
+                c.p().add(Shape::convex_polygon(vec![pos2(470.,749.),pos2(483.,757.),pos2(470.,765.)], K, Stroke::NONE));
+            }
+            if c.click(r(453., 735., 44., 44.), if playing {"pauseSample"} else {"playSample"}) {
+                action(VoiceAction::Play);
+            }
+            let duration = stamp(frames.div_ceil(48000) * 48000);
+            c.mid(572., 762., format!("{} / {}",stamp(ix(&v["position"])), duration), 15., W);
+            let color = if v["loop"] == true { B } else { M };
+            for d in [1., -1.] {
+                let x = 670. + d * 9.;
+                let y = 757. - d * 5.;
+                c.line(670. - d * 9., y, x, y, 1.8, color);
+                c.line(670. - d * 9., y, 670. - d * 9., 757., 1.8, color);
+                for dir in [-1.,1.] { c.line(x, y, x-4.*d, y+4.*dir, 1.8, color); }
+            }
+            if c.click(r(650.,737.,40.,40.), if v["loop"] == true { "endLoop" } else { "loopSample" }) { action(VoiceAction::Loop); }
+            let dry = v["bypass"] == true;
+            c.mid(745., 762., "Bypass", 14., if dry { B } else { M });
+            if c.click(r(703.,737.,84.,40.), if dry { "hearWet" } else { "hearDry" }) {
+                action(VoiceAction::Bypass);
+            }
+            802.
+        };
+        c.line(end, 747., end, 767., 1., L);
+        c.icon("X", end+33., 757., 19., W);
+        if c.click(r(end+12.,736.,42.,42.), "exitSample") {
+            self.exit_voice();
         }
     }
     fn reset(&mut self) {
@@ -1616,6 +1724,15 @@ impl App {
                 self.f["eq"] = json!(i)
             }
         }
+        let auto = self.f["autoGain"] == true;
+        c.text(996., 387., "Auto Gain", 14., M);
+        c.rect(r(1078., 372., 33., 18.), 9, if auto { B } else { L });
+        c.dot(if auto { 1102. } else { 1087. }, 381., 6.5, W);
+        c.line(1129., 372., 1129., 390., 1., L);
+        if c.click(r(987., 365., 132., 32.), "autoGain") {
+            if auto { self.f.as_object_mut().unwrap().remove("autoGain"); }
+            else { self.f["autoGain"] = json!(true); }
+        }
         for (i, n) in ["A", "B"].iter().enumerate() {
             let x = 1154. + 40. * i as f32;
             c.mid(x, 387., n, 15., if i == self.side as usize { B } else { W });
@@ -1665,15 +1782,16 @@ impl App {
         if par {
             let f = self.f["filters"].clone();
             let kind = ix(&f[self.band]);
-            if c.field(r(530. + dx, 366., 161., 31.), FILTERS[kind.min(6)]) {
-                self.open("filter", 530. + dx, 397.)
+            let left = x + (w - 372.) * 0.5;
+            if c.field(r(left, 645., 161., 32.), FILTERS[kind.min(6)], "filter") {
+                self.open("filter", left, 640.)
             }
-            c.text(711. + dx, 387., format!("{n}/16"), 14., M);
-            c.text(795. + dx, 387., "Spectrum", 14., W);
+            c.text(left + 185., 666., format!("{n}/16"), 14., M);
+            c.text(left + 252., 666., "Spectrum", 14., W);
             let on = self.o["spectrum"] == true;
-            c.rect(r(907. + dx, 371., 37., 20.), 10, if on { B } else { L });
-            c.dot(916. + dx + if on { 18. } else { 0. }, 381., 7., W);
-            if c.click(r(791. + dx, 364., 165., 37.), "Spectrum") {
+            c.rect(r(left + 335., 651., 37., 20.), 10, if on { B } else { L });
+            c.dot(left + 345. + if on { 17. } else { 0. }, 661., 7., W);
+            if c.click(r(left + 245., 645., 133., 32.), "Spectrum") {
                 self.o["spectrum"] = json!(!on)
             }
             if on {
@@ -1708,7 +1826,7 @@ impl App {
                 pts.push(p);
                 let res = c.hit(
                     Rect::from_center_size(p, vec2(22., 22.)),
-                    "Drag frequency and gain",
+                    "eqNode",
                 );
                 if res.clicked() || res.dragged() {
                     self.band = i
@@ -1734,7 +1852,7 @@ impl App {
                 );
                 c.mid(xx, yy + 4., i + 1, 12., W)
             }
-            if c.field(r(x, 597., 135., 32.), &format!("Band {}", self.band + 1)) {
+            if c.field(r(x, 597., 135., 32.), &format!("Band {}", self.band + 1), "band") {
                 self.open("bands", x, 592.)
             }
             for (j, (label, unit, lo, high, rate)) in [
@@ -1755,7 +1873,7 @@ impl App {
                     14.,
                     W,
                 );
-                let res = c.hit(a, "Drag left or right");
+                let res = c.hit(a, label);
                 if res.dragged() {
                     self.f["bands"][2][self.band][j] =
                         json!((val + rate * res.drag_delta().x).clamp(*lo, *high))
@@ -1773,7 +1891,7 @@ impl App {
                 }
                 let hz = hzname(num(&self.d["freq"][e][i]));
                 c.mid(xx, 629., &hz, if e == 0 { 14. } else { 10. }, W);
-                let res = c.hit(r(xx - step / 2., y, step, h), &format!("{hz} Hz"));
+                let res = c.hit(r(xx - step / 2., y, step, h), "eqLevel");
                 if let Some(p) = res.interact_pointer_pos() {
                     self.f["bands"][e][i] = json!(snap((mid - p.y) * 24. / h, -12., 12., 0.5))
                 }
@@ -1855,7 +1973,7 @@ impl App {
                 sel,
                 Align2::LEFT_CENTER,
             );
-            if c.click(r(282. + dx, y, 36., header), "Toggle effect") {
+            if c.click(r(282. + dx, y, 36., header), "toggleEffect") {
                 self.f["on"][&s] = json!(!on);
                 self.sel[t] = i
             }
@@ -1883,7 +2001,7 @@ impl App {
                 } else {
                     field
                 };
-                if c.field(field, display) {
+                if c.field(field, display, if s == "20" { display } else { "effectMode" }) {
                     self.sel[t] = i;
                     self.menu = "effect".into();
                     self.pos = field.left_bottom() + vec2(0., 5.)
@@ -2014,11 +2132,16 @@ impl App {
                 [center + dir * rad * 0.48, center + dir * (rad - 4.)],
                 (2.6, W),
             );
-            let tip = st(&self.d["tips"][name][ix(&self.o["lang"])]);
+            let tip = crate::tips::knob(id, name, self.o["lang"] == 1);
             let res = c.hit(
                 r(x - rad - 8., y - rad - 10., rad * 2. + 16., rad * 2. + 20.),
-                if tip.is_empty() { name } else { tip },
+                tip,
             );
+            // Include the caption without changing the knob's drag area.
+            let caption = r(x - 46., y - rad - 29., 92., 19.);
+            if !c.disabled && c.ui.rect_contains_pointer(caption) {
+                c.track_tip(res.id, res.rect, tip);
+            }
             if live && res.dragged() {
                 let key = res.id.with("start");
                 let start = c.ui.data_mut(|d| *d.get_temp_mut_or_insert_with(key, || v));
@@ -2249,7 +2372,7 @@ impl App {
         ] {
             c.text(x, y + 6., title, 15., W);
             let a = r(x + 177., y - 17., 238. - dx * 0.35, 34.);
-            if c.field(a, &value) {
+            if c.field(a, &value, k) {
                 self.open(k, a.left(), a.bottom() + 5.)
             }
         }
@@ -2270,11 +2393,7 @@ impl App {
         );
         let res = c.hit(
             r(936. + dx * 0.5, 449., 182., 36.),
-            if id {
-                "Atur volume monitor di headphone"
-            } else {
-                "Adjust headphone monitoring volume"
-            },
+            "monitorVolume",
         );
         if let Some(p) = res.interact_pointer_pos() {
             self.o["volume"] =
@@ -2491,7 +2610,7 @@ impl App {
                     if k == "dir" { 680. - dx } else { 300. },
                     34.,
                 ),
-                &clip(&t, if k == "dir" { 77 } else { 32 }),
+                &clip(&t, if k == "dir" { 77 } else { 32 }), k,
             ) {
                 if k == "dir" {
                     if let Ok(path) = unsafe { pick(self.h, "folder") } {
@@ -2510,10 +2629,9 @@ impl App {
                 ("Shortcut Notifications", "shortcutNotices", 1, 2),
             ],
             4 => &[
-                ("Start with Windows", "startup", 0, 1),
-                ("Minimize to System Tray", "tray", 0, 2),
-                ("Close to Tray", "close", 0, 3),
-                ("Always on Top", "top", 0, 4),
+                ("Show Tooltips", "tooltips", 0, 1),
+                ("Start with Windows", "startup", 0, 2),
+                ("Always on Top", "top", 0, 3),
                 ("Remember Last Preset", "remember", 1, 0),
                 ("Remember Last FX State", "power", 1, 1),
                 ("Remember Mute State", "silence", 1, 2),
@@ -2590,7 +2708,7 @@ impl App {
                     r(990. + dx * 0.5, 378., 165., 34.),
                     "Stop recording to change sample rate",
                 );
-            } else if c.field(r(990. + dx * 0.5, 378., 165., 34.), &label) {
+            } else if c.field(r(990. + dx * 0.5, 378., 165., 34.), &label, "rate") {
                 self.open("sampleRate", 990. + dx * 0.5, 417.)
             }
         }
@@ -2617,11 +2735,24 @@ impl App {
                 M,
             );
             c.text(830. + dx * 0.5, 553., "Processing rate   48 kHz", 15., M);
+            if self.meter["capturing"] == true {
+                c.text(830. + dx * 0.5, 604.,
+                    format!("Effect delay   {:.1} ms", num(&self.meter["effectsMs"])), 15., M);
+                if self.meter["virtualMs"].is_number() && self.meter["monitorMs"].is_number() {
+                    c.text(830. + dx * 0.5, 655.,
+                        format!("Monitor est.   {:.1} ms", num(&self.meter["monitorMs"])), 15., SKY);
+                }
+            }
             c.text(
                 830. + dx * 0.5,
                 400.,
                 if self.meter["capturing"] == true {
-                    format!("Estimated latency   {:.1} ms", num(&self.meter["lat"]))
+                    let label = if self.meter["virtualMs"].is_number() {
+                        "Virtual mic est."
+                    } else if self.meter["monitorMs"].is_number() {
+                        "Monitor est."
+                    } else { "Input + FX est." };
+                    format!("{label}   {:.1} ms", num(&self.meter["lat"]))
                 } else {
                     "Estimated latency   —".into()
                 },
@@ -2638,6 +2769,7 @@ impl App {
         }
     }
     fn popup(&mut self, ctx: &Context) {
+        ctx.data_mut(|d| d.insert_temp(Id::new("tip_lang"), (self.o["tooltips"] == true).then_some(self.o["lang"] == 1)));
         if matches!(
             self.menu.as_str(),
             "unsaved" | "delete" | "create" | "rename" | "overwrite"
@@ -2646,7 +2778,7 @@ impl App {
             return;
         }
         let m = self.menu.clone();
-        let above = m == "bands" || (m == "input" && self.pos.y > 700.);
+        let above = matches!(m.as_str(), "bands" | "filter") || (m == "input" && self.pos.y > 700.);
         let height = if above {
             self.pos.y - 28.
         } else {
@@ -3286,10 +3418,13 @@ impl App {
                 .any(|k| name.eq_ignore_ascii_case(st(&k["name"])))
     }
     fn calibration(&mut self, c: &mut Canvas) {
-        let s = num(&self.meter["frames"]) / 48000.;
+        let disabled = c.disabled;
+        c.disabled |= self.cal.issue.is_some();
+        let s = self.cal.issue.map(|issue| issue.start as f32)
+            .or(self.cal.retry).unwrap_or_else(|| num(&self.meter["frames"]) / 48000.);
         let n = if !self.cal.result.is_null() {
             4
-        } else if self.cal.started.is_none() {
+        } else if self.cal.started.is_none() && self.cal.issue.is_none() {
             0
         } else if s < 5. {
             1
@@ -3430,26 +3565,26 @@ impl App {
             c,
             278.,
             170.,
-            [
+            if self.cal.pending.is_some() { "Tuning your voice" } else { [
                 "Choose your sound",
                 "Stay quiet for 5 seconds",
                 "Speak at your normal volume",
                 "Project your voice",
-                "Your voice profile is ready",
-            ][n],
+                "Your sound is ready",
+            ][n] },
             37.,
             W,
         );
         c.text(
             280.,
             208.,
-            [
+            if self.cal.pending.is_some() { "Checking your EQ and output level against the recording." } else { [
                 "Choose a starting point. We’ll listen to your room and voice for 20 seconds.",
                 "Keep your usual setup. We’ll measure the background noise around your microphone.",
                 "Read the line below at your usual pace. Keep the microphone at the same distance.",
                 "Speak a little louder than usual for 5 seconds. There’s no need to shout.",
-                "Compare the same recording with and without the suggested settings.",
-            ][n],
+                "Compare both versions before applying your settings.",
+            ][n] },
             16.,
             M,
         );
@@ -3575,7 +3710,7 @@ impl App {
                 c,
                 280.,
                 540.,
-                if n == 1 { "ROOM LEVEL" } else { "READ ALOUD" },
+                if self.cal.pending.is_some() { "PROCESSING" } else if n == 1 { "ROOM LEVEL" } else { "READ ALOUD" },
                 12.,
                 M,
             );
@@ -3584,6 +3719,7 @@ impl App {
                 280.,
                 585.,
                 &match n {
+                    _ if self.cal.pending.is_some() => "Analyzing your recording…".into(),
                     1 => format!(
                         "{:.1} dB",
                         20. * num(&self.meter["rms"]).max(0.00001).log10()
@@ -3595,36 +3731,46 @@ impl App {
                 22.,
                 W,
             );
-            c.text(
-                280.,
-                648.,
-                [
-                    "",
-                    "Listening for steady noise from fans, AC and other devices.",
-                    "Keep talking until the timer ends.",
-                    "We’re checking the level of your louder words.",
-                ][n],
-                15.,
-                M,
-            );
+            let elapsed = (s - start as f32).max(0.);
+            let recent = self.cal.levels.iter().take((s * 20.) as usize + 1)
+                .skip(start * 20 + 4).rev().take(32).copied().fold(0f32, f32::max);
+            let hint = if self.cal.pending.is_some() || self.cal.issue.is_some() {
+                None
+            } else if self.cal.clipped {
+                Some("Input clipped. Lower the microphone level.")
+            } else if n > 1 && elapsed > 1.8 && recent < 0.0003 {
+                Some("No voice detected. Check your microphone.")
+            } else if n > 1 && elapsed > 1.8 && recent < 0.0035 {
+                Some("Move a little closer to the microphone.")
+            } else {
+                None
+            };
+            if let Some(hint) = hint {
+                c.text(280., 648., hint, 15., C::from_rgb(255, 193, 105));
+            } else if self.cal.pending.is_some() {
+                c.text(280., 648., "You can stop speaking now.", 15., M);
+            }
+            if let Some(issue) = self.cal.issue {
+                c.disabled = disabled;
+                c.rect(r(0., 0., 1250., 790.), 0, C::from_black_alpha(160));
+                c.rect(r(395., 303., 460., 184.), 17, C::from_rgb(29, 32, 44));
+                bold(c, 420., 348., issue.title, 21., W);
+                c.text(420., 383., issue.hint, 15., M);
+                if btn(c, 567., 115., "Cancel", false, 421.) {
+                    self.end_cal();
+                } else if btn(c, 694., 136., "Retry Step", true, 421.) {
+                    self.retry_cal(issue.start);
+                }
+                return;
+            }
             if btn(c, 909., 136., "Cancel", false, 736.) {
                 self.end_cal();
                 return;
             }
-            if btn(c, 1058., 151., "Retry Step", false, 736.) {
-                let a = &mut self.cal;
-                a.levels.truncate(start * 20);
-                if n == 1 {
-                    a.room.clear()
-                }
-                if n <= 2 {
-                    a.normal.clear();
-                    a.voice = 0.
-                }
-                a.peak = a.voice;
-                a.started = Some(Instant::now());
-                a.retry = Some(start as f32);
-                self.send(Command::Sample(json!({"retry":start*48000})))
+            if self.cal.pending.is_some() {
+                c.text(1058., 760., "Analyzing…", 15., SKY);
+            } else if btn(c, 1058., 151., "Retry Step", false, 736.) {
+                self.retry_cal(start);
             }
         } else {
             let f = &self.cal.result;
@@ -3649,38 +3795,48 @@ impl App {
             }
             c.text(1140., 302., "0:15", 15., W);
             bold(c, 280., 398., names[j], 22., W);
-            let values = [
-                format!("{} dB", num(&f["b"][0])),
-                "0 dB".into(),
-                format!("{} Hz", f["b"][2]),
-                format!("{}%", num(&f["params"][6][0])),
-                format!("{} dB", num(&f["params"][1][0])),
-                format!("{} dB", num(&f["params"][0][0])),
-                format!("{}:1", f["params"][0][1]),
-                "6.5 kHz".into(),
-                "Vocal EQ".into(),
-                "−1 dB".into(),
-            ];
-            for (i, t) in [
-                "Input Gain",
-                "Output Gain",
-                "Low Cut",
-                "Noise Reduction",
-                "Gate Threshold",
-                "Compressor Threshold",
-                "Compressor Ratio",
-                "De-Esser",
-                "Equalizer",
-                "Limiter Ceiling",
-            ]
-            .iter()
-            .enumerate()
-            {
-                let x = if i < 5 { 280. } else { 767. };
-                let y = 450. + (i % 5) as f32 * 46.;
-                c.line(x, y - 29., x + 438., y - 29., 1., L);
-                c.text(x, y, t, 15., M);
-                c.label(x + 438., y, &values[i], 15., W, true, Align2::RIGHT_CENTER);
+            let toggle = r(986., 370., 222., 42.);
+            c.text(1000., 398., "Calibration Details", 15., SKY);
+            c.icon(if self.cal.details { "Minus" } else { "ChevronDown" }, 1190., 393., 18., SKY);
+            if c.click(toggle, "Calibration Details") {
+                self.cal.details = !self.cal.details;
+            }
+            if self.cal.details {
+                let values = [
+                    format!("{} dB", num(&f["b"][0])),
+                    format!("{} dB", num(&f["b"][1])),
+                    format!("{} Hz", f["b"][2]),
+                    format!("{}%", num(&f["params"][6][0])),
+                    format!("{} dB", num(&f["params"][1][0])),
+                    format!("{} dB", num(&f["params"][0][0])),
+                    format!("{}:1", f["params"][0][1]),
+                    if f["on"]["21"] == true {
+                        format!("{:.1} kHz", num(&f["params"][8][0]) / 1000.)
+                    } else { "Off".into() },
+                    "Adaptive Vocal EQ".into(),
+                    "−1 dB".into(),
+                ];
+                for (i, t) in [
+                    "Input Gain",
+                    "Output Gain",
+                    "Low Cut",
+                    "Noise Reduction",
+                    "Gate Threshold",
+                    "Compressor Threshold",
+                    "Compressor Ratio",
+                    "De-Esser",
+                    "Equalizer",
+                    "Limiter Ceiling",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    let x = if i < 5 { 280. } else { 767. };
+                    let y = 450. + (i % 5) as f32 * 46.;
+                    c.line(x, y - 29., x + 438., y - 29., 1., L);
+                    c.text(x, y, t, 15., M);
+                    c.label(x + 438., y, &values[i], 15., W, true, Align2::RIGHT_CENTER);
+                }
             }
             c.text(
                 280.,
@@ -3689,22 +3845,31 @@ impl App {
                 14.,
                 M,
             );
-            if btn(c, 690., 150., "Recalibrate", false, 736.) {
+            if btn(c, 852., 165., "Recalibrate", false, 736.) {
                 self.begin_cal(j);
                 return;
             }
-            let save = btn(c, 852., 165., "Save as Preset", false, 736.);
-            if btn(c, 1029., 181., "Apply Settings", true, 736.) || save {
+            if btn(c, 1029., 181., "Apply Settings", true, 736.) {
                 self.f = f.clone();
                 self.band = 0;
                 self.end_cal();
-                if save {
-                    self.open("presets", 279., 107.)
-                }
             }
         }
     }
+    fn retry_cal(&mut self, start: usize) {
+        let a = &mut self.cal;
+        let end = match start { 0 => 100, 5 => 300, _ => 400 };
+        for v in a.levels.iter_mut().take(end).skip(start * 20) {
+            *v = 0.;
+        }
+        a.issue = None;
+        a.clipped = false;
+        a.started = Some(Instant::now());
+        a.retry = Some(start as f32);
+        self.send(Command::Sample(json!({"retry":start*48000})))
+    }
     fn begin_cal(&mut self, j: usize) {
+        if self.voice_open { self.exit_voice(); }
         self.end_cal();
         self.cal.open = true;
         self.cal.profile = j;
@@ -3727,65 +3892,44 @@ impl App {
         }
         a.retry = None;
         let rms = num(&self.meter["rms"]);
+        a.clipped |= num(&self.meter["raw"]) >= 0.997;
         let i = (s * 20.) as usize;
         if i <= 400 {
-            a.levels.resize(i + 1, rms);
+            if a.levels.len() <= i {
+                a.levels.resize(i + 1, rms);
+            }
             a.levels[i] = rms;
         }
-        if s < 5. {
-            a.room.push(rms)
-        } else {
-            a.peak = a.peak.max(num(&self.meter["raw"]));
-            if s < 15. {
-                a.voice = a.peak;
-                a.normal.push(rms)
+        if let Some(rx) = &a.pending {
+            let result = match rx.try_recv() {
+                Ok(result) => result,
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(_) => Err(crate::dsp::calibration::Issue::INTERRUPTED),
+            };
+            a.pending = None;
+            a.started = None;
+            match result {
+                Ok(f) => a.result = f,
+                Err(issue) if issue == crate::dsp::calibration::Issue::INTERRUPTED => {
+                    self.begin_cal(self.cal.profile);
+                    self.toast(issue.hint);
+                }
+                Err(issue) => a.issue = Some(issue),
             }
+        } else if s >= 20. {
+            // Keep the capture thread free of spectrum and trial DSP work.
+            let (tx, samples) = mpsc::channel::<crate::dsp::calibration::Clip>();
+            let (done, result) = mpsc::channel();
+            let profile = a.profile;
+            let ultra = self.o["mode"] == 5;
+            a.pending = Some(result);
+            let _ = std::thread::Builder::new().name("MicFX calibration".into()).spawn(move || {
+                if let Ok(clip) = samples.recv_timeout(Duration::from_secs(2)) {
+                    let _ = done.send(crate::dsp::calibration::calibrate(&clip, profile, ultra));
+                }
+            });
+            self.send(Command::Analyze(tx));
         }
-        if s < 20. {
-            return;
-        }
-        let db = |v: f32| 20. * v.max(0.00001).log10();
-        let pct = |x: &mut Vec<f32>, p: f32| {
-            x.sort_by(f32::total_cmp);
-            db(*x.get((x.len() as f32 * p) as usize).unwrap_or(&0.))
-        };
-        let floor = pct(&mut a.room, 0.75);
-        let talk = pct(&mut a.normal, 0.82);
-        if a.room.is_empty()
-            || a.normal.is_empty()
-            || talk - floor < 6.
-            || a.voice < 0.004
-            || a.peak >= 0.999
-        {
-            self.begin_cal(self.cal.profile);
-            self.toast("Check input level and room noise. Try again.");
-            return;
-        }
-        let j = a.profile;
-        let mut f = self.d["presets"][[0usize, 1, 16, 2, 8, 19][j]].clone();
-        let g = (-9. - db(a.peak)).round().clamp(-18., 18.);
-        f["b"][0] = json!(g);
-        f["b"][1] = json!(0);
-        f["b"][2] = json!(([55, 70, 80, 75, 65, 85][j]));
-        for (k, id) in [("10", 1), ("11", 0), ("13", 5), ("20", 6), ("21", 8)] {
-            f["on"][k] = json!(true);
-            f["types"][k] = json!(id)
-        }
-        let p = &mut f["params"];
-        p[1][0] = json!((floor + g + 7.).round().clamp(-65., -30.));
-        p[0][0] = json!((talk + g).round().clamp(-38., -12.));
-        p[0][1] = json!(if j == 4 {
-            2
-        } else if db(a.peak) - talk > 16. {
-            4
-        } else {
-            3
-        });
-        p[6][0] = json!((65. - talk + floor).round().clamp(5., 55.));
-        p[8][0] = json!(6500);
-        p[5][0] = json!(-1);
-        a.result = f;
-        a.started = None;
     }
 }
 fn glyph(ui: &mut Ui, skin: &Skin, n: &str) -> bool {
@@ -3840,18 +3984,10 @@ fn menu_row(ui: &mut Ui, skin: &Skin, t: &str, selected: bool, width: f32) -> bo
         14.,
         if selected || res.hovered() { SKY } else { W },
     );
-    let res = match t {
-        "Noise Reduction" => {
-            res.on_hover_text("Lightweight noise reduction with minimal processing delay.")
-        }
-        "AI Gaming" => {
-            res.on_hover_text("AI-assisted noise reduction for low-latency gaming and voice chat.")
-        }
-        "AI Quality" => {
-            res.on_hover_text("Full RNNoise processing for cleaner speech. Adds 20 ms.")
-        }
-        _ => res,
-    };
+    let res = if NOISE.contains(&t) {
+        let Some(lang) = ui.data(|d| d.get_temp::<Option<bool>>(Id::new("tip_lang")).flatten()) else { return res.clicked() };
+        res.on_hover_text(crate::tips::control(t, lang))
+    } else { res };
     res.clicked()
 }
 fn action(ui: &mut Ui, t: &str) -> bool {
@@ -3878,7 +4014,7 @@ fn buffer_samples(opts: &Value) -> usize {
         _ => 0,
     }
 }
-const NOISE: [&str; 3] = ["Noise Reduction", "AI Gaming", "AI Quality"];
+const NOISE: [&str; 4] = ["Noise Reduction", "AI Gaming", "AI Quality", "Adaptive"];
 const MODES: [&str; 6] = [
     "Automatic",
     "Low Latency",
@@ -3947,7 +4083,9 @@ mod test_host {
     pub type HWND = ();
     pub type HICON = ();
     pub enum Command {
+        Voice(crate::voice_test::Action),
         Sample(Value),
+        Analyze(mpsc::Sender<crate::dsp::calibration::Clip>),
         Config(Value),
         Record(PathBuf, u16, u32),
         Stop,
@@ -3989,6 +4127,90 @@ mod test_host {
         (ctx, app, rx)
     }
     #[test]
+    fn tooltip_preference_persists() {
+        let (ctx, mut app, _rx) = harness("tooltip-toggle");
+        assert_eq!(app.o["tooltips"], true);
+        let skin = app.skin.clone();
+        for enabled in [false, true] {
+            let p = pos2(656.,446.);
+            for pressed in [None, Some(true), Some(false)] {
+                let mut events = vec![Event::PointerMoved(p)];
+                if let Some(pressed) = pressed {
+                    events.push(Event::PointerButton {pos:p,button:PointerButton::Primary,pressed,modifiers:Modifiers::NONE});
+                }
+                let _ = ctx.run(RawInput { screen_rect: Some(r(0.,0.,1250.,790.)), events, ..Default::default() }, |ctx| {
+                    CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                        app.settings(&mut Canvas { ui, skin: &skin, disabled:false }, 4, 0.);
+                    });
+                });
+            }
+            assert_eq!(app.o["tooltips"], enabled);
+            app.persist();
+            let (_, loaded, _) = harness("tooltip-toggle");
+            assert_eq!(loaded.o["tooltips"], enabled);
+        }
+        let _ = fs::remove_file(&app.path);
+    }
+    #[test]
+    fn voice_tip_waits_then_clears_on_exit_hover() {
+        let (ctx, mut app, _rx) = harness("voice-tip");
+        app.voice_open = true;
+        app.meter = json!({"voice":{"playing":true,"frames":96000,"position":4000}});
+        let skin = app.skin.clone();
+        let mut frame = |time, x, enabled| {
+            let out = ctx.run(RawInput {
+                time: Some(time),
+                screen_rect: Some(r(0.,0.,1250.,790.)),
+                events: vec![Event::PointerMoved(pos2(x,757.))],
+                ..Default::default()
+            }, |ctx| {
+                CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                    let mut c = Canvas { ui, skin: &skin, disabled: false };
+                    app.voice_footer(&mut c);
+                    c.footer_hint(true, false, enabled);
+                });
+            });
+            out.shapes.into_iter().find_map(|s| match s.shape {
+                Shape::Text(t) if t.galley.text() == crate::tips::control("hearDry", false) =>
+                    Some(t.pos.y + t.galley.size().y),
+                _ => None,
+            })
+        };
+        frame(0.,745.,true);
+        frame(0.01,745.,true);
+        assert!(frame(0.45,745.,true).is_none());
+        assert!(frame(0.6,745.,true).unwrap() < 724.);
+        assert!(frame(0.61,835.,true).is_none());
+        frame(0.7,745.,false);
+        assert!(frame(1.3,745.,false).is_none());
+        assert!(frame(1.31,745.,true).is_none());
+    }
+    #[test]
+    fn selected_device_returns_and_auto_gain_survives() {
+        let (_, mut app, rx) = harness("reconnect24");
+        app.o["input"] = json!("physical");
+        app.f["autoGain"] = json!(true);
+        let saved = serde_json::to_string(&app.f).unwrap();
+        app.f = serde_json::from_str(&saved).unwrap();
+        assert!(valid(&app.d, &app.f));
+        let mut active = Value::Null;
+        for connected in [true, false, true] {
+            app.dev["input"] = if connected {
+                json!({"def":"other", "list":[["physical","Microphone"]]})
+            } else { json!({"def":"other","list":[]}) };
+            app.sync();
+            let Command::Config(config) = rx.try_recv().unwrap() else { panic!() };
+            assert_eq!(config["input"], if connected { "physical" } else { "" });
+            assert_eq!(config["patch"]["auto_gain"], true);
+            if !active.is_null() { assert_eq!(active, config["patch"]); }
+            active = config["patch"].clone();
+        }
+        let key = app.last["transition"].clone();
+        app.name = "Another preset".into();
+        app.sync();
+        assert_ne!(app.last["transition"], key);
+    }
+    #[test]
     fn routing_status() {
         let (_, mut app, _) = harness("routing");
 
@@ -4024,7 +4246,7 @@ mod test_host {
     fn tray_exit_overrides_hide_and_survives_redraw_order() {
         let (_, mut app, _) = harness("tray-exit");
         TRAY.set(true);
-        app.o["close"] = json!(true);
+        app.o["close"] = json!(false); // Ignore legacy preferences.
         assert!(app.should_hide_on_close(true));
         for close_first in [true, false] {
             app.quit = false;
@@ -4332,9 +4554,34 @@ mod test_host {
         }
         assert_eq!((app.mute, app.fx, app.listen), initial);
         app.tab = 0;
+        click(&mut app, 757., 756.);
+        assert!(app.voice_open);
+        click(&mut app, 560., 756.);
+        app.meter = json!({"voice":{"recording":true,"frames":96000}});
+        click(&mut app, 560., 756.);
+        app.meter = json!({"voice":{"playing":true,"frames":96000,"position":4000}});
+        for x in [745.,670.,475.,421.,835.] { click(&mut app, x, 756.); }
+        assert!(!app.voice_open);
+        let actions: Vec<_> = rx.try_iter().filter_map(|cmd| match cmd {
+            Command::Voice(a) => Some(a), _ => None
+        }).collect();
+        assert_eq!(actions, [VoiceAction::Record,VoiceAction::Stop,VoiceAction::Bypass,
+            VoiceAction::Loop,VoiceAction::Play,VoiceAction::Record,VoiceAction::Exit]);
         for mode in [1, 2, 0] {
             click(&mut app, 925. + mode as f32 * 108., 319.);
             assert_eq!(app.f["eq"], mode);
+            click(&mut app, 1092., 381.);
+            assert_eq!(app.f["autoGain"], true);
+            click(&mut app, 1092., 381.);
+            assert!(app.f["autoGain"].is_null());
+            if mode == 2 {
+                let spectrum = app.o["spectrum"] == true;
+                click(&mut app, 938., 660.);
+                assert_eq!(app.o["spectrum"], !spectrum);
+                click(&mut app, 630., 660.);
+                assert_eq!(app.menu, "filter");
+                app.close();
+            }
         }
         click(&mut app, 112., 650.);
         assert!(app.cal.open);
@@ -4349,7 +4596,41 @@ mod test_host {
             app.meter = json!({"frames":2400*i,"rms":if i<100{0.001}else{0.1},"raw":0.3});
             app.measure();
         }
+        let Command::Analyze(send) = rx.try_recv().unwrap() else {panic!("expected clip request")};
+        let mut bad = crate::dsp::calibration::test_clip();
+        bad[240000..720000].fill(0.);
+        send.send(bad.into()).unwrap();
+        for _ in 0..500 {
+            app.measure();
+            if app.cal.started.is_none() { break }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(app.cal.issue.unwrap().start, 5);
+        click(&mut app, 95., 100.);
+        assert!(app.cal.issue.is_some());
+        click(&mut app, 760., 441.);
+        assert!(app.cal.issue.is_none());
+        assert!(matches!(rx.try_recv(), Ok(Command::Sample(x)) if x["retry"] == 240000));
+        app.measure(); // stale 20s meter from the first attempt
+        assert!(app.cal.pending.is_none());
+        app.meter["frames"] = json!(244800);
+        app.measure();
+        assert_eq!(app.cal.levels[350], 0.1);
+        app.meter["frames"] = json!(960000);
+        app.measure();
+        let Command::Analyze(send) = rx.try_recv().unwrap() else {panic!("expected retry analysis")};
+        send.send(crate::dsp::calibration::test_clip().into()).unwrap();
+        for _ in 0..500 {
+            app.measure();
+            if app.cal.started.is_none() {break}
+            std::thread::sleep(Duration::from_millis(10));
+        }
         assert!(app.cal.result.is_object());
+        assert!(!app.cal.details);
+        click(&mut app, 1080., 390.);
+        assert!(app.cal.details);
+        click(&mut app, 1080., 390.);
+        assert!(!app.cal.details);
         click(&mut app, 1100., 750.);
         assert!(!app.cal.open);
         assert_ne!(app.f, app.base);
@@ -4467,7 +4748,7 @@ mod test_host {
         let a = menu_rect(&app);
         click(&mut app, a.left() + 45., a.top() + 25. + 4. * 37.);
         assert_eq!(app.o["sampleRate"], 44100);
-        click(&mut app, 556., 757.);
+        click(&mut app, 517., 757.);
         assert!(rx
             .try_iter()
             .any(|cmd| matches!(cmd, Command::Record(_, _, 44100))));
@@ -4487,7 +4768,7 @@ mod test_host {
         assert_eq!(app.o["compact"], false);
         app.tab = 2;
         app.sel[2] = 0;
-        for row in [1, 2, 0] {
+        for row in [1, 2, 3, 0] {
             click(&mut app, 399., 418.);
             assert_eq!(app.menu, "effect");
             let a = menu_rect(&app);

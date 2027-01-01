@@ -1,6 +1,8 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+#[cfg(any(windows,test))] mod voice_test;
 #[cfg(any(windows,test))] mod updates;
 #[cfg(any(windows,test))] mod skin;
+#[cfg(any(windows,test))] mod tips;
 mod model;
 #[cfg(windows)]
 mod audio;
@@ -243,6 +245,7 @@ const FADE_FRAMES: usize = 1440;
 struct Transition {
     previous: Box<Engine>,
     remaining: usize,
+    warmup: usize,
     old_key: String,
 }
 impl Transition {
@@ -250,18 +253,22 @@ impl Transition {
         Self {
             previous: Box::new(Engine::new()),
             remaining: 0,
+            warmup: 0,
             old_key: String::new(),
         }
     }
     fn switch(&mut self, engine: &mut Box<Engine>, from: &str, to: &str, patch: &dsp::Patch) {
         if self.remaining > 0 && self.old_key == to {
             std::mem::swap(engine, &mut self.previous);
+            self.warmup = 0;
             self.remaining = FADE_FRAMES - self.remaining;
             engine.configure(patch);
         } else {
             self.previous = std::mem::replace(engine, Box::new(Engine::new()));
             engine.configure(patch);
             self.remaining = FADE_FRAMES;
+            // Keep playing the old path until the new processor has output.
+            self.warmup = engine.latency;
         }
         self.old_key = from.to_string();
     }
@@ -269,6 +276,10 @@ impl Transition {
         if self.remaining != 0 {
             let a = self.remaining as f32 / FADE_FRAMES as f32;
             let prev = process(&mut self.previous, x, true, false);
+            if self.warmup > 0 {
+                self.warmup -= 1;
+                return prev;
+            }
             for i in 0..2 {
                 y[i] += (prev[i] - y[i]) * a;
             }
@@ -331,4 +342,68 @@ fn filter_response() {
     assert!(measure(4, 1000.) < measure(4, 100.) * 0.01);
     assert!(measure(5, 100.) > measure(5, 8000.) * 2.);
     assert!(measure(6, 8000.) > measure(6, 100.) * 2.);
+}
+
+// Shared-mode periods are expressed in frames of the requested 48 kHz stream.
+#[cfg(any(windows, test))]
+fn short_period(min: u32, max: u32, step: u32, default: u32, ultra: bool) -> Option<u32> {
+    let ceiling = max.min(default);
+    if min == 0 || step == 0 || min > ceiling { return None; }
+    let target = if ultra { min } else { 240.max(min) };
+    let frames = target.div_ceil(step).checked_mul(step)?.min(ceiling / step * step);
+    (frames >= min).then_some(frames)
+}
+
+#[test]
+fn supported_periods() {
+    assert_eq!(short_period(96, 960, 48, 480, true), Some(96));
+    assert_eq!(short_period(96, 960, 48, 480, false), Some(240));
+    assert_eq!(short_period(128, 512, 64, 192, false), Some(192));
+    assert_eq!(short_period(240, 960, 0, 480, true), None);
+    assert_eq!(short_period(480, 960, 48, 240, true), None);
+}
+
+// Estimate time through MicFX using the current capture batch and the
+// frames already waiting ahead of it. Never count free endpoint capacity.
+#[cfg(any(windows, test))]
+fn path_ms(batch: usize, effects: usize, ahead: usize) -> f32 {
+    (batch + effects + ahead) as f32 / 48.
+}
+
+#[test]
+fn latency_keeps_routes_separate() {
+    assert_eq!(path_ms(144, 0, 96), 5.);
+    assert_eq!(path_ms(144, 960, 480), 33.);
+    assert_eq!(path_ms(480, 0, 0), 10.);
+}
+
+#[test]
+fn transition_warms_up_before_fade() {
+    let mut t = Transition::new();
+    let mut e = Box::new(Engine::new());
+    e.configure(&Patch::default());
+    let mut p = Patch::default();
+    p.active.insert("limit".into(), vec![-1.,0.,3.,120.]);
+    t.switch(&mut e, "dry", "limited", &p);
+    assert!(e.latency > 0);
+    for _ in 0..(e.latency + FADE_FRAMES) {
+        let y = t.mix(0.1, e.sample(0.1));
+        assert!((y[0] - 0.1).abs() < 0.002);
+    }
+    assert_eq!(t.remaining, 0);
+}
+
+#[cfg(any(windows, test))]
+fn render_visuals(visible: bool, minimized: bool) -> bool {
+    visible && !minimized
+}
+
+#[test]
+fn visual_policy() {
+    for _ in 0..100 {
+        assert!(render_visuals(true, false));
+        assert!(!render_visuals(true, true));
+        assert!(!render_visuals(false, false));
+        assert!(!render_visuals(false, true));
+    }
 }

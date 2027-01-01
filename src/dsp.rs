@@ -1,6 +1,11 @@
 //! Streaming voice processor. Fixed internal clock, one mono capture and a stereo bus.
+#[cfg(any(windows,test))]
+#[path = "calibration.rs"]
+pub mod calibration;
 #[path = "gaming.rs"]
 mod gaming;
+#[path = "adaptive.rs"]
+mod adaptive;
 use serde::Deserialize;
 use std::{collections::HashMap, f32::consts::TAU};
 pub const RATE: f32 = 48000.;
@@ -9,6 +14,8 @@ pub type Stereo = [f32; 2];
 #[serde(default)]
 pub struct Patch {
     pub gaming: bool,
+    pub adaptive: bool,
+    pub auto_gain: bool,
     pub ultra: bool,
     pub b: [f32; 6],
     pub filters: Vec<u8>,
@@ -323,7 +330,33 @@ impl Limiter {
         y
     }
 }
+// Estimate the energy change for a fixed speech-shaped reference, never
+// from the live mic. Silence and speaking intensity cannot drive the trim.
+fn eq_trim(filters: &[Bq], warmth: f32) -> f32 {
+    let (mut dry, mut wet) = (0.0_f64, 0.0_f64);
+    for i in 0..72 {
+        let hz = 60. * 2f64.powf(i as f64 / 9.);
+        let w = std::f64::consts::TAU * hz / RATE as f64;
+        let (s, c) = w.sin_cos();
+        let power = |a: f64, b: f64, d: f64| {
+            (a + b*c + d*(2.*c*c-1.)).powi(2) + (b*s + 2.*d*s*c).powi(2)
+        };
+        let mut response = 1.;
+        for filter in filters {
+            let [a,b,d,u,v] = filter.c.map(f64::from);
+            response *= power(a,b,d) / power(1.,u,v).max(1e-24);
+        }
+        let weight = 1. / ((1. + (110. / hz).powi(4)) * (1. + (hz / 1100.).powf(1.25)));
+        dry += weight;
+        wet += weight * response;
+    }
+    let ratio = wet / dry * (1. + warmth.max(0.) as f64).powi(2);
+    gain((-10. * ratio.log10()).clamp(-6., 6.) as f32)
+}
+
 pub struct Engine {
+    trim: f32,
+    trim_target: f32,
     k: Params,
     eq: [Bq; 48],
     len: usize,
@@ -333,6 +366,7 @@ pub struct Engine {
     hold: usize,
     gate: f32,
     noise_floor: f32,
+    adaptive: Option<adaptive::Adaptive>,
     ai: Box<nnnoiseless::DenoiseState<'static>>,
     inp: [f32; 480],
     out: [f32; 480],
@@ -441,6 +475,8 @@ fn compress(x: f32, env: &mut f32, p: &[f32], knee: f32) -> (f32, f32) {
 impl Engine {
     pub fn new() -> Self {
         Self {
+            trim: 1.,
+            trim_target: 1.,
             k: Params::default(),
             eq: [Bq::default(); 48],
             len: 0,
@@ -450,6 +486,7 @@ impl Engine {
             hold: 0,
             gate: 1.,
             noise_floor: 0.002,
+            adaptive: None,
             ai: nnnoiseless::DenoiseState::new(),
             inp: [0.; 480],
             out: [0.; 480],
@@ -496,6 +533,11 @@ impl Engine {
         k.room = (k.p[21][6] as usize).min(3);
         k.delay = k.p[22][5] as usize;
         k.voice = k.p[25][3] as usize;
+        if (k.on[6] && c.adaptive) != self.adaptive.is_some() {
+            self.adaptive = (k.on[6] && c.adaptive).then(adaptive::Adaptive::default);
+            self.noise_floor = 0.002;
+            self.env[6] = 0.;
+        }
         if k.on[7] != self.k.on[7] || self.gaming != c.gaming {
             self.gaming = c.gaming;
             self.mask = Default::default();
@@ -534,28 +576,29 @@ impl Engine {
                 self.eq[self.len].set(kind, h, q, g);
                 self.len += 1
             }
+            self.len
         };
         if c.b[2] > 0. {
-            add(1, c.b[2], 0.707, 0.)
+            add(1, c.b[2], 0.707, 0.);
         }
         for (i, [f, g, q]) in c.bands.iter().enumerate() {
             let k = c.filters.get(i).copied().unwrap_or(0);
-            add(k, *f, if k >= 5 { q.min(1.5) } else { *q }, *g)
+            add(k, *f, if k >= 5 { q.min(1.5) } else { *q }, *g);
         }
         add(0, 3600., 0.74, c.b[3] * 0.62);
-        add(0, 132., 0.68, c.b[4] * 0.75);
+        let tonal_len = add(0, 132., 0.68, c.b[4] * 0.75);
         if k.on[9] {
             for h in 1..=(k.p[9][1] as usize).min(6) {
-                add(0, k.p[9][0] * h as f32, k.p[9][3], -k.p[9][2])
+                add(0, k.p[9][0] * h as f32, k.p[9][3], -k.p[9][2]);
             }
         }
         if k.on[15] {
             let p = k.p[15];
-            add(0, p[0], p[2], p[1])
+            add(0, p[0], p[2], p[1]);
         }
         for (i, h) in [(17, 0.57), (18, 0.82)] {
             if k.on[i] {
-                add(0, k.p[i][0], h, k.p[i][1] * 0.095)
+                add(0, k.p[i][0], h, k.p[i][1] * 0.095);
             }
         }
         if k.on[20] {
@@ -563,9 +606,12 @@ impl Engine {
             for f in [620., 1350., 2450.] {
                 let g = p[0].abs().min(6.) * p[1] * 0.01;
                 add(0, f, 2.5, -g);
-                add(0, f * 2f32.powf(p[0] / 12.), 2.5, g)
+                add(0, f * 2f32.powf(p[0] / 12.), 2.5, g);
             }
         }
+        self.trim_target = if c.auto_gain {
+            eq_trim(&self.eq[..tonal_len], k.warm)
+        } else { 1. };
         for (i, kind, hz, q) in [
             (0, 3, k.p[8][0], 1.3),
             (1, 2, k.p[10][1], 0.707),
@@ -621,7 +667,9 @@ impl Engine {
                 }
             }
         }
-        if a[6] {
+        if let Some(auto) = &mut self.adaptive {
+            x = auto.tick(x, &p[6]);
+        } else if a[6] {
             let e = follow(&mut self.env[6], x.abs(), 0.02, 0.001);
             let n = follow(&mut self.noise_floor, e, 0.00001, 0.001).min(0.022);
             let q = (1. - e / (n * 3. + 0.0002)).clamp(0., 1.);
@@ -760,8 +808,11 @@ impl Engine {
             x += (y - x) * (t[2] * 0.01) * (if voice == 1 { t[1] * 0.01 } else { 1. })
         }
         let mut y = self.space.tick(x, k);
+        // Smooth over ~30 ms without delaying the signal or moving thresholds.
+        self.trim += (self.trim_target - self.trim) * 0.0006942;
+        if (self.trim_target - self.trim).abs() < 0.0001 { self.trim = self.trim_target; }
         for z in &mut y {
-            *z *= k.out;
+            *z *= k.out * self.trim;
             if !z.is_finite() {
                 *z = 0.
             }
@@ -896,4 +947,42 @@ fn gaming_impulse_and_attenuation() {
         assert_eq!(peak.0, if gaming { 0 } else { 960 });
         assert!(reduction < -1.);
     }
+}
+
+#[test]
+fn adaptive_bypass_and_delay() {
+    let mut p = Patch { adaptive: true, ultra: true, ..Default::default() };
+    p.active.insert("noise".into(), vec![80., 18., 80.]);
+    let mut engine = Engine::new();
+    engine.configure(&p);
+    assert_eq!(engine.sample(0.45), [0.45; 2]);
+    assert_eq!(engine.latency, 0);
+    for _ in 0..48000 { engine.sample(0.002); }
+    assert!(engine.sample(0.002)[0] < 0.001);
+    p.active.clear();
+    engine.configure(&p);
+    assert_eq!(engine.sample(0.002), [0.002; 2]);
+}
+
+#[test]
+fn tonal_gain_is_bounded_and_independent_of_manual_levels() {
+    let mut p = Patch { auto_gain: true, bands: vec![[320., 10., 0.7]], ..Default::default() };
+    let mut e = Engine::new();
+    e.configure(&p);
+    let trim = e.trim_target;
+    assert!(trim < 1. && trim >= gain(-6.));
+    assert_eq!(e.latency, 0);
+    for _ in 0..16000 { assert_eq!(e.sample(0.), [0.; 2]); }
+    assert_eq!(e.trim, trim);
+    p.b[0] = 3.;
+    p.b[1] = -4.;
+    p.active.insert("hum".into(), vec![50., 3., 8., 20.]);
+    e.configure(&p);
+    assert_eq!(e.trim_target, trim);
+    p.bands[0][1] = -10.;
+    e.configure(&p);
+    assert!(e.trim_target > 1. && e.trim_target <= gain(6.));
+    p.auto_gain = false;
+    e.configure(&p);
+    assert_eq!(e.trim_target, 1.);
 }

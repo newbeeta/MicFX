@@ -1,7 +1,7 @@
 <p align="center">
   <img src="docs/micfx.png" alt="MicFX waveform logo" width="96" height="96">
 </p>
-<h1 align="center">Mic FX 0.7.2.20</h1>
+<h1 align="center">Mic FX 0.7.2.27</h1>
 
 <p align="center">
   <strong>Real-time microphone effects for Windows</strong><br>
@@ -30,7 +30,7 @@ The interface uses English control names. Choose English or Indonesian tooltips 
 
 ## Download
 
-**[Mic FX 0.7.2.20 for Windows x64](https://github.com/newbeeta/MicFX/releases/latest)** · [All releases](https://github.com/newbeeta/MicFX/releases)
+**[Latest published installer for Windows x64](https://github.com/newbeeta/MicFX/releases/latest)** · [All releases](https://github.com/newbeeta/MicFX/releases)
 
 **[Download Windows installer (.exe)](https://github.com/newbeeta/MicFX/releases/latest/download/MicFX-Installer.exe)**
 
@@ -40,6 +40,10 @@ Check for updates in **Settings → Help → Check for Updates**. Close MicFX be
 > **The default virtual microphone output uses [VB-CABLE](https://vb-audio.com/Cable/), a third-party driver by VB-Audio.** Select the optional VB-CABLE component during setup to send processed audio to Discord, OBS or Zoom. Skip it if already installed or if you only record locally or monitor through headphones.
 
 MicFX uses egui. The native app and installer are unsigned. Live Windows hardware testing is pending. The experimental MicFX driver is not included in the installer.
+
+## What’s new in 0.7.2.27
+
+Turn **Show Tooltips** on or off in **Settings → General**. MicFX remembers your choice and tooltip language. Voice Test now shows hints above the playback controls, keeping the close button accessible.
 
 ## Getting started
 
@@ -61,12 +65,17 @@ VB-CABLE is a donationware, all participations are welcome. [Support VB-Audio](h
 | Equalizer | Switch between Vocal, Graphic and Parametric EQ. One mode runs at a time. |
 | Dynamics & Restoration | Control peaks, reduce background noise and soften sharp consonants. |
 | Enhancement, Space & Voice FX | Add warmth, room ambience or a different vocal character. |
-| Smart Calibration | Measure room noise and two speaking levels in 20 seconds. Preview before applying. |
+| Smart Calibration | Tune EQ, compression and de-essing from a 20-second recording. Retry a failed step or preview before applying. |
+| Voice Test | Record up to 15 seconds in memory and loop through headphones while tuning effects. Blue Bypass previews the original take. |
 | My Presets | Save a personal copy, export settings or import a .micfx file. A star marks edits. |
 
-In **Restoration → Noise Control**, choose **AI Gaming** for fast response or **AI Quality** for stronger noise suppression. You can set **Ultra Low Latency** separately in **Settings → Performance**. If audio breaks up, try **Low Latency**.
+In **Restoration → Noise Control**, choose **Adaptive** for changing room noise, **AI Gaming** for fast response or **AI Quality** for stronger noise suppression. You can set **Ultra Low Latency** separately in **Settings → Performance**. If audio breaks up, try **Low Latency**.
 
 Use **Ctrl + Alt + M** for mute, **Ctrl + Alt + N** for FX Power and **Ctrl + Alt + B** for monitoring. Change the shortcut under **Settings → Shortcuts & Alerts**. Closing the window sends MicFX to the tray by default. Choose **Settings → Exit MicFX** to stop processing.
+
+**Auto Gain** beside A/B applies a preset-specific EQ correction of up to ±6 dB. It defaults to off. In Parametric EQ, filter type and Spectrum sit below Frequency, Gain and Q.
+
+Minimize keeps MicFX on the taskbar. Closing hides it in the tray. Both pause waveform rendering while audio continues. Performance shows separate estimates for the virtual microphone and monitor when both are active. Driver and receiving app delays can add to these estimates.
 
 ## License
 

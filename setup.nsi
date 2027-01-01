@@ -7,7 +7,7 @@ ShowInstDetails show
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
 Name "MicFX"
-!define VERSION "0.7.2.20"
+!define VERSION "0.7.2.27"
 OutFile "MicFX-Installer.exe"
 InstallDir "$LOCALAPPDATA\Programs\MicFXNativePreview"
 

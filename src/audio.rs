@@ -15,10 +15,13 @@ use windows::{
         Devices::FunctionDiscovery::{PKEY_DeviceInterface_FriendlyName, PKEY_Device_FriendlyName},
         Media::Audio::*,
         System::Com::*,
+        System::Threading::{CreateEventW, WaitForMultipleObjects},
+        Foundation::{CloseHandle, HANDLE, WAIT_FAILED},
     },
 };
 
 use crate::is_virtual_bus;
+use crate::voice_test::{Action, Test};
 // Avoid accumulating waveform data while Windows suspends tray redraws.
 pub static METER_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -81,11 +84,19 @@ unsafe fn list(e: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<Value> {
     };
     Ok(json!({"def":default_id,"list":rows,"micfx":micfx,"vb":vb,"virtual":virtual_sinks}))
 }
+struct WakeEvent(HANDLE);
+impl Drop for WakeEvent {
+    fn drop(&mut self) {
+        unsafe { let _ = CloseHandle(self.0); }
+    }
+}
 struct Capture {
     started: bool,
     _c: IAudioClient,
     s: IAudioCaptureClient,
     ch: usize,
+    // Drop the event after both WASAPI interfaces.
+    wake: Option<WakeEvent>,
 }
 struct Render {
     c: IAudioClient,
@@ -93,6 +104,8 @@ struct Render {
     size: u32,
     started: bool,
     q: VecDeque<Stereo>,
+    ahead: usize,
+    wake: Option<WakeEvent>,
 }
 unsafe fn open(
     e: &IMMDeviceEnumerator,
@@ -100,6 +113,7 @@ unsafe fn open(
     input: bool,
     low_latency: bool,
     buffer: u32,
+    event: u32,
 ) -> Result<(IAudioClient, usize)> {
     let d = e.GetDevice(&HSTRING::from(id))?;
     let c: IAudioClient = d.Activate(CLSCTX_ALL, None)?;
@@ -131,22 +145,26 @@ unsafe fn open(
                 && step > 0
                 && min <= max
             {
-                let period = if buffer == 128 && min > 0 {
-                    min
-                } else {
-                    (240u32.div_ceil(step) * step).clamp(min, max)
-                };
-                if period <= def
-                    && low
-                        .InitializeSharedAudioStream(0, period, &fmt, None)
-                        .is_ok()
-                {
-                    return Ok((low.cast()?, channels as usize));
+                if let Some(period) = crate::short_period(min, max, step, def, buffer == 128) {
+                    if low.InitializeSharedAudioStream(event, period, &fmt, None).is_ok() {
+                        return Ok((low.cast()?, channels as usize));
+                    }
+                    // An endpoint may advertise a minimum it cannot open while
+                    // another application is using it. Try the 5 ms tier first.
+                    if let Some(next) = crate::short_period(min, max, step, def, false)
+                        .filter(|&next| next > period)
+                    {
+                        if let Ok(retry) = d.Activate::<IAudioClient3>(CLSCTX_ALL, None) {
+                            if retry.InitializeSharedAudioStream(event, next, &fmt, None).is_ok() {
+                                return Ok((retry.cast()?, channels as usize));
+                            }
+                        }
+                    }
                 }
             }
         }
     }
-    let flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+    let flags = event | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
     let mut dur = buffer as i64 * 10_000_000 / 48000;
     if buffer == 0 {
         let mut def = 100000;
@@ -163,7 +181,24 @@ impl Capture {
         low_latency: bool,
         buffer: u32,
     ) -> Result<Self> {
-        let (c, ch) = open(e, id, true, low_latency, buffer)?;
+        if low_latency {
+            if let Ok(handle) = CreateEventW(None, false, false, None) {
+                if let Ok(stream) = Self::start(e, id, true, buffer, Some(WakeEvent(handle))) {
+                    return Ok(stream);
+                }
+            }
+        }
+        // Some drivers only support polling. Retry on a fresh client.
+        Self::start(e, id, low_latency, buffer, None)
+    }
+    unsafe fn start(
+        e: &IMMDeviceEnumerator, id: &str, low_latency: bool, buffer: u32, wake: Option<WakeEvent>,
+    ) -> Result<Self> {
+        let flags = if wake.is_some() { AUDCLNT_STREAMFLAGS_EVENTCALLBACK } else { 0 };
+        let (c, ch) = open(e, id, true, low_latency, buffer, flags)?;
+        if let Some(event) = &wake {
+            c.SetEventHandle(event.0)?;
+        }
         let s = c.GetService()?;
         c.Start()?;
         Ok(Self {
@@ -171,6 +206,7 @@ impl Capture {
             _c: c,
             s,
             ch,
+            wake,
         })
     }
     unsafe fn read(&mut self, channel: usize, out: &mut Vec<f32>, drops: &mut u64) -> Result<()> {
@@ -206,7 +242,20 @@ impl Capture {
 }
 impl Render {
     unsafe fn new(e: &IMMDeviceEnumerator, id: &str, low_latency: bool, b: u32) -> Result<Self> {
-        let (c, _) = open(e, id, false, low_latency, b)?;
+        if low_latency {
+            if let Ok(handle) = CreateEventW(None, false, false, None) {
+                if let Ok(stream) = Self::start(e, id, true, b, Some(WakeEvent(handle))) {
+                    return Ok(stream);
+                }
+            }
+        }
+        Self::start(e, id, low_latency, b, None)
+    }
+    unsafe fn start(e: &IMMDeviceEnumerator, id: &str, low_latency: bool, b: u32,
+                    wake: Option<WakeEvent>) -> Result<Self> {
+        let flags = if wake.is_some() { AUDCLNT_STREAMFLAGS_EVENTCALLBACK } else { 0 };
+        let (c, _) = open(e, id, false, low_latency, b, flags)?;
+        if let Some(event) = &wake { c.SetEventHandle(event.0)?; }
         let s = c.GetService()?;
         let size = c.GetBufferSize()?;
         Ok(Self {
@@ -215,20 +264,29 @@ impl Render {
             size,
             started: false,
             q: VecDeque::with_capacity(16000),
+            ahead: 0,
+            wake,
         })
     }
     unsafe fn pump(&mut self, v: &[Stereo], vol: f32) -> Result<()> {
         if self.q.is_empty() && v.is_empty() {
             return Ok(());
         }
-        self.q.extend(v);
-        let top = self.size as usize + 960;
-        if self.q.len() > top {
-            self.q.drain(..self.q.len() - top);
+        let padding = self.c.GetCurrentPadding()?;
+        if !v.is_empty() {
+            self.ahead = padding as usize + self.q.len();
         }
+        // Preserve bursts across clock boundaries. A stalled device is
+        // reopened instead of continually discarding the oldest audio.
+        if self.q.len() + v.len() > self.size as usize + 12000 {
+            return Err(windows::core::Error::new(
+                windows::Win32::Foundation::E_FAIL, "Output stalled. Reconnecting."
+            ));
+        }
+        self.q.extend(v);
         let n = self
             .size
-            .saturating_sub(self.c.GetCurrentPadding()?)
+            .saturating_sub(padding)
             .min(self.q.len() as u32);
         if n == 0 {
             return Ok(());
@@ -264,8 +322,10 @@ struct Config {
     buffer: u32,
 }
 pub enum Command {
+    Voice(Action),
     Config(Value),
     Sample(Value),
+    Analyze(std::sync::mpsc::Sender<crate::dsp::calibration::Clip>),
     Record(PathBuf, u16, u32),
     Stop,
     Quit,
@@ -309,7 +369,12 @@ pub fn spawn(ui: Sender<Value>, hwnd: usize) -> (Sender<Command>, thread::JoinHa
             if let Ok(e) =
                 CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
             {
-                let v = json!({"event":"devices","input":list(&e,eCapture).unwrap_or_default(),"output":list(&e,eRender).unwrap_or_default()});
+                // A transient enumeration error must not erase the current routes.
+                let (Ok(input), Ok(output)) = (list(&e,eCapture), list(&e,eRender)) else {
+                    thread::sleep(Duration::from_millis(900));
+                    continue;
+                };
+                let v = json!({"event":"devices","input":input,"output":output});
                 if prev != v {
                     prev = v.clone();
                     if u.send(v).is_err() {
@@ -383,7 +448,12 @@ unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
     let mut keys = [String::new(), String::new()];
     let mut rec = false;
     let mut collecting = false;
-    let mut clip = Vec::<f32>::new();
+    let mut replacement = None;
+    let mut clip = crate::dsp::calibration::Clip::default();
+    let mut voice = Test::default();
+    let mut speaker: Option<Render> = None;
+    let mut take = Vec::new();
+    let mut preview_guard = PeakGuard(1.);
     let mut preview: Option<(Render, usize, Option<Box<Engine>>)> = None;
     let mut input = Vec::with_capacity(8192);
     let mut bus = Vec::<Stereo>::with_capacity(8192);
@@ -392,6 +462,9 @@ unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
     let mut meter = EbuR128::new(2, 48000, Mode::I | Mode::M).unwrap();
     let (mut last, mut retry) = (Instant::now(), Instant::now());
     let mut busy = 0.;
+    let mut visual = true;
+    let mut batch = 0usize;
+    let mut work_ms = 0f32;
     let mut peak = 0f32;
     let mut sum = 0f64;
     let mut count = 0;
@@ -405,14 +478,37 @@ unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
     'main: loop {
         while let Ok(cmd) = rx.try_recv() {
             match cmd {
+                Command::Voice(action) => {
+                    if matches!(action, Action::Record | Action::Play) &&
+                        (rec || collecting || capture.is_none() || cfg.mute || preview.is_some()) {
+                        msg("Connect and unmute your mic, then stop other recordings.".into());
+                        continue;
+                    }
+                    if matches!(action, Action::Record | Action::Play) &&
+                        (cfg.monitor.is_empty() || cfg.monitor == cfg.output) {
+                        msg("Choose a separate Monitor Device in Audio Devices.".into());
+                        continue;
+                    }
+                    voice.action(action);
+                    if !voice.playing() { speaker = None; take = Vec::new(); }
+                }
+                Command::Analyze(tx) => {
+                    if !collecting && clip.len() == 960000 && !cfg.mute {
+                        let _ = tx.send(clip.clone());
+                    }
+                }
                 Command::Sample(data) => {
+                    voice.action(Action::Exit);
+                    speaker = None;
                     preview = None;
+                    preview_guard = PeakGuard(1.);
                     collecting = false;
+                    replacement = None;
                     if data == "clear" {
-                        clip.clear()
+                        clip = Default::default()
                     } else if data == "start" && !cfg.mute && !rec {
-                        clip.clear();
-                        clip.reserve(960000);
+                        clip = Default::default();
+                        std::sync::Arc::make_mut(&mut clip).reserve(960000);
                         collecting = true;
                     } else if let Some(from) = data["retry"].as_u64() {
                         if !cfg.mute
@@ -420,7 +516,12 @@ unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
                             && [0, 240000, 720000].contains(&from)
                             && from as usize <= clip.len()
                         {
-                            clip.truncate(from as usize);
+                            if clip.len() == 960000 {
+                                let end = match from { 0 => 240000, 240000 => 720000, _ => 960000 };
+                                replacement = Some((from as usize, end));
+                            } else {
+                                std::sync::Arc::make_mut(&mut clip).truncate(from as usize);
+                            }
                             collecting = true;
                         }
                     } else if data.is_object() && !cfg.mute && clip.len() == 960000 {
@@ -445,10 +546,25 @@ unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
                 }
                 Command::Config(obj) => match serde_json::from_value::<Config>(obj) {
                     Ok(mut c) => {
+                        if c.mute {
+                            voice.pause();
+                            speaker = None;
+                            take = Vec::new();
+                        }
+                        if c.input != cfg.input || c.monitor != cfg.monitor || c.monitor == c.output {
+                            voice.action(Action::Exit);
+                            speaker = None;
+                            take = Vec::new();
+                        }
+                        if c.buffer != cfg.buffer || c.low_latency != cfg.low_latency {
+                            speaker = None;
+                        }
+                        voice.configure(&c.patch);
                         if c.mute || c.input != cfg.input || c.monitor != cfg.monitor {
                             preview = None;
                             collecting = false;
-                            clip.clear();
+                            replacement = None;
+                            clip = Default::default();
                         }
                         if c.buffer != 0 {
                             c.buffer = c.buffer.clamp(128, 4096);
@@ -508,7 +624,7 @@ unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
                     Err(err) => msg(format!("Settings: {err}")),
                 },
                 Command::Record(dir, b, rate) => {
-                    if capture.is_some() && !rec {
+                    if capture.is_some() && !rec && !voice.active() {
                         last_sample = Instant::now();
                         let _ = send.send(WriteJob::Start(dir, b, rate));
                         rec = true
@@ -565,8 +681,12 @@ unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
                 capture = None;
                 sink = [None, None];
                 collecting = false;
+                replacement = None;
                 preview = None;
-                clip.clear();
+                clip = Default::default();
+                voice.action(Action::Exit);
+                speaker = None;
+                take = Vec::new();
                 let _ = ui.send(json!({"event":"lost"}));
                 retry = Instant::now();
                 msg(format!("Mic: {err}"));
@@ -579,6 +699,7 @@ unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
         }
         if !input.is_empty() {
             last_sample = Instant::now();
+            batch = input.len();
         }
         if rec && last_sample.elapsed().as_secs() >= 2 {
             let _ = send.send(WriteJob::Stop);
@@ -589,15 +710,27 @@ unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
             capture = None;
             sink = [None, None];
             collecting = false;
+            replacement = None;
             preview = None;
-            clip.clear();
+            clip = Default::default();
+            voice.action(Action::Exit);
+            speaker = None;
+            take = Vec::new();
             let _ = ui.send(json!({"event":"lost"}));
             retry = Instant::now();
             msg("Microphone stalled. Reconnecting…".into());
             continue;
         }
-        if collecting {
-            clip.extend(input.iter().copied().take(960000 - clip.len()));
+        if let Some((cursor, end)) = &mut replacement {
+            if crate::dsp::calibration::replace_step(
+                std::sync::Arc::make_mut(&mut clip).as_mut_slice(), cursor, *end, &input,
+            ) {
+                replacement = None;
+                collecting = false;
+            }
+        } else if collecting {
+            let left = 960000 - clip.len();
+            std::sync::Arc::make_mut(&mut clip).extend(input.iter().copied().take(left));
             if clip.len() == 960000 {
                 collecting = false
             }
@@ -607,7 +740,7 @@ unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
             let frames: Vec<_> = clip[*pos..end]
                 .iter()
                 .map(|x| match fx.as_mut() {
-                    Some(engine) => engine.sample(*x),
+                    Some(engine) => preview_guard.apply(engine.sample(*x)),
                     None => [*x, *x],
                 })
                 .collect();
@@ -620,6 +753,34 @@ unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
                 preview = None
             }
         }
+        // Only the physical monitor can receive the preview. The live bus
+        // below remains the sole source for the virtual cable and WAV writer.
+        let was_playing = voice.playing();
+        voice.capture(&input);
+        if voice.playing() && speaker.is_none() {
+            match Render::new(&e, &cfg.monitor, cfg.low_latency, cfg.buffer) {
+                Ok(out) => speaker = Some(out),
+                Err(err) => {
+                    voice.action(Action::Play);
+                    msg(format!("Voice Test: {err}"));
+                }
+            }
+        }
+        let mut monitoring_test = false;
+        if let Some(out) = &mut speaker {
+            monitoring_test = true;
+            voice.render(if was_playing { input.len() } else { 0 }, &cfg.patch, &mut take);
+            if let Err(err) = out.pump(&take, cfg.volume.clamp(0.,1.)) {
+                if voice.playing() { voice.action(Action::Play); }
+                speaker = None;
+                msg(format!("Voice Test: {err}"));
+            } else if !voice.playing() && out.q.is_empty() && out.c.GetCurrentPadding().unwrap_or(0) == 0 {
+                speaker = None;
+            }
+            if visual {
+                for frame in &take { stats.extend_from_slice(frame); }
+            }
+        }
         for &x in &input {
             let y = crate::process(&mut engine, x, cfg.fx, cfg.mute);
             let y = if cfg.fx && !cfg.mute {
@@ -628,11 +789,17 @@ unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
                 guard.0 = 1.;
                 y
             };
-            peak = peak.max(x.abs());
-            sum += (x as f64).powi(2);
-            count += 1;
             bus.push(y);
-            stats.extend_from_slice(&y)
+            if visual {
+                peak = peak.max(x.abs());
+                sum += (x as f64).powi(2);
+                count += 1;
+                if voice.recording() {
+                    stats.extend_from_slice(&[x, x]);
+                } else if !monitoring_test {
+                    stats.extend_from_slice(&y);
+                }
+            }
         }
         if rec && !bus.is_empty() && send.try_send(WriteJob::Write(bus.clone())).is_err() {
             msg("Disk too slow. Recording stopped.".into());
@@ -642,7 +809,7 @@ unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
         for i in 0..2 {
             if let Some(d) = &mut sink[i] {
                 if let Err(err) = d.pump(
-                    &bus,
+                    if i == 1 && monitoring_test { &[] } else { &bus },
                     if i == 1 || cfg.monitor == cfg.output {
                         cfg.volume.clamp(0., 1.)
                     } else {
@@ -650,14 +817,26 @@ unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
                     },
                 ) {
                     sink[i] = None;
+                    retry = Instant::now();
                     msg(format!("Playback: {err}"))
                 }
             }
         }
+        if !bus.is_empty() {
+            work_ms = work.elapsed().as_secs_f32() * 1000.;
+        }
         busy += work.elapsed().as_secs_f32();
         if last.elapsed().as_millis() >= 44 {
-            let _ = meter.add_frames_f32(&stats);
-            if !METER_PENDING.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::{IsIconic, IsWindowVisible}};
+            let h = HWND(ui.1 as _);
+            visual = crate::render_visuals(IsWindowVisible(h).as_bool(), IsIconic(h).as_bool());
+            if voice.visibility(visual, Instant::now()) {
+                take = Vec::new();
+                let _ = ui.send(json!({"event":"voiceExpired"}));
+            }
+            if !visual { speaker = None; }
+            if visual && !stats.is_empty() { let _ = meter.add_frames_f32(&stats); }
+            if visual && (capture.is_none() || !stats.is_empty()) && !METER_PENDING.swap(true, std::sync::atomic::Ordering::Relaxed) {
                 let mut wave = vec![];
                 let mut max = 0f32;
                 for r in stats.chunks(20) {
@@ -675,7 +854,13 @@ unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
                 vu_out += 0.32 * (rms_out - vu_out);
                 vu_in += 0.32 * (rms as f32 - vu_in);
                 let fft = spectrum(&stats);
-                let _=ui.send(json!({"event":"meter","dropouts":drops,"capturing":capture.is_some(),"virtualReady":sink[0].is_some(),"monitorReady":sink[1].is_some(),"protected":guard.0<0.995,"effectsMs":if cfg.fx{engine.latency as f32/48.}else{0.},"frames":clip.len(),"fft":fft,"vu":[db(vu_in)+18.,db(vu_out)+18.],"wave":wave,"raw":peak,"peak":max,"rms":rms,"gr":if cfg.fx&&!cfg.mute{engine.gr}else{0.},"busy":busy/last.elapsed().as_secs_f32()*100.,"lat":(capture.as_ref().and_then(|c|c._c.GetBufferSize().ok()).unwrap_or(cfg.buffer)as usize+sink.iter().flatten().map(|s|s.size as usize+s.q.len()).max().unwrap_or(0)+if cfg.fx{engine.latency}else{0})as f32/48.,"m":meter.loudness_momentary().unwrap_or(-100.).max(-100.),"i":meter.loudness_global().unwrap_or(-100.).max(-100.)}));
+                let delay = if cfg.fx && !cfg.mute { engine.latency } else { 0 };
+                let estimate = |ahead| crate::path_ms(batch, delay, ahead) + work_ms;
+                let virtual_ms = sink[0].as_ref().map(|out| estimate(out.ahead));
+                let monitor_ms = if cfg.listen && cfg.monitor == cfg.output {
+                    virtual_ms
+                } else { sink[1].as_ref().map(|out| estimate(out.ahead)) };
+                let _=ui.send(json!({"event":"meter","voice":if voice.active(){voice.status()}else{Value::Null},"virtualMs":virtual_ms,"monitorMs":monitor_ms,"dropouts":drops,"capturing":capture.is_some(),"virtualReady":sink[0].is_some(),"monitorReady":sink[1].is_some(),"protected":guard.0<0.995,"effectsMs":delay as f32/48.,"frames":replacement.map_or(clip.len(), |(cursor, _)| cursor),"fft":fft,"vu":[db(vu_in)+18.,db(vu_out)+18.],"wave":wave,"raw":peak,"peak":max,"rms":rms,"gr":if cfg.fx&&!cfg.mute{engine.gr}else{0.},"busy":busy/last.elapsed().as_secs_f32()*100.,"lat":virtual_ms.or(monitor_ms).unwrap_or_else(|| estimate(0)),"m":meter.loudness_momentary().unwrap_or(-100.).max(-100.),"i":meter.loudness_global().unwrap_or(-100.).max(-100.)}));
             }
             peak = 0.;
             sum = 0.;
@@ -684,11 +869,31 @@ unsafe fn worker(rx: Receiver<Command>, ui: Events) -> Result<()> {
             stats.clear();
             last = Instant::now();
         }
-        thread::sleep(Duration::from_millis(if capture.is_some() {
-            1
+        // Wake immediately on captured audio. Bound the wait so a different
+        // output clock and UI commands continue to be serviced during stalls.
+        if let Some(stream) = &mut capture {
+            if let Some(event) = &stream.wake {
+                // Render readiness matters only while audio is waiting. Keep
+                // the polling fallback for endpoints without notifications.
+                let mut handles = [event.0; 3];
+                let mut used = 1;
+                let mut timeout = 3;
+                for out in sink.iter().flatten().filter(|out| !out.q.is_empty()) {
+                    if let Some(render) = &out.wake {
+                        handles[used] = render.0;
+                        used += 1;
+                    }
+                    timeout = 1;
+                }
+                if WaitForMultipleObjects(&handles[..used], false, timeout) == WAIT_FAILED {
+                    thread::sleep(Duration::from_millis(1));
+                }
+            } else {
+                thread::sleep(Duration::from_millis(1));
+            }
         } else {
-            16
-        }));
+            thread::sleep(Duration::from_millis(16));
+        }
     }
     let _ = send.send(WriteJob::Stop);
     drop(send);

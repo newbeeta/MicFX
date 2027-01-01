@@ -25,7 +25,9 @@ pub fn data() -> V {
     d
 }
 pub fn noise(f: &V) -> usize {
-    if f["types"]["20"] != 7 {
+    if f["types"]["20"] == 6 && f["adaptiveNoise"] == true {
+        3
+    } else if f["types"]["20"] != 7 {
         0
     } else if f["aiGaming"] == true {
         1
@@ -34,7 +36,12 @@ pub fn noise(f: &V) -> usize {
     }
 }
 pub fn set_noise(f: &mut V, mode: usize) {
-    f["types"]["20"] = json!(if mode == 0 { 6 } else { 7 });
+    f["types"]["20"] = json!(if matches!(mode, 1 | 2) { 7 } else { 6 });
+    if mode == 3 {
+        f["adaptiveNoise"] = json!(true);
+    } else if let Some(obj) = f.as_object_mut() {
+        obj.remove("adaptiveNoise");
+    }
     if mode == 1 {
         f["aiGaming"] = json!(true);
     } else if let Some(obj) = f.as_object_mut() {
@@ -97,7 +104,7 @@ pub fn patch(d: &V, f: &V, bypass: [bool; 6]) -> V {
             )
         }
     }
-    json!({"gaming":noise(f)==1,"active":a,"bands":bands,"filters":if eq==2{f["filters"].clone()}else{json!([])},"wet":f["wet"],"b":f["b"]})
+    json!({"auto_gain":f["autoGain"]==true,"adaptive":noise(f)==3,"gaming":noise(f)==1,"active":a,"bands":bands,"filters":if eq==2{f["filters"].clone()}else{json!([])},"wet":f["wet"],"b":f["b"]})
 }
 pub fn resolve<'a>(device: &'a V, id: &'a V) -> &'a str {
     if st(id).is_empty() {
@@ -183,5 +190,21 @@ fn noise_modes_roundtrip() {
         assert_eq!(p["gaming"], mode == 1);
         assert_eq!(p["active"]["ai"].is_array(), mode != 0);
         assert_eq!(p["active"]["noise"].is_array(), mode == 0);
+    }
+}
+
+#[test]
+fn adaptive_preset_roundtrip() {
+    let d = data();
+    let mut f = d["presets"][1].clone();
+    f["on"]["20"] = json!(true);
+    for mode in [3, 1, 3, 2, 3, 0] {
+        set_noise(&mut f, mode);
+        let saved: V = serde_json::from_str(&f.to_string()).unwrap();
+        assert!(valid(&d, &saved));
+        assert_eq!(noise(&saved), mode);
+        let p = patch(&d, &saved, [false; 6]);
+        assert_eq!(p["adaptive"], mode == 3);
+        assert_eq!(p["active"]["noise"].is_array(), mode == 3 || mode == 0);
     }
 }

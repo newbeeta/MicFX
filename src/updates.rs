@@ -3,7 +3,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{path::PathBuf, sync::mpsc};
 
-const BUILD: u32 = 20;
+const BUILD: u32 = 27;
 #[derive(Clone, Debug)]
 struct Release {
     build: u32,
@@ -242,10 +242,10 @@ mod tests {
     use serde_json::json;
     #[test]
     fn preview_only_and_integrity() {
-        let mut data = json!([{"draft":false,"tag_name":"v9.0.0"},{"draft":false,"tag_name":"native-preview-20"},{"draft":true,"tag_name":"native-preview-22"}]);
+        let mut data = json!([{"draft":false,"tag_name":"v9.0.0"},{"draft":false,"tag_name":"native-preview-27"},{"draft":true,"tag_name":"native-preview-28"}]);
         assert!(candidate(&data).unwrap().is_none());
         let bytes = b"MZpreview";
-        data.as_array_mut().unwrap().push(json!({"draft":false,"tag_name":"native-preview-21","assets":[{"state":"uploaded","browser_download_url":"https://github.com/newbeeta/MicFX/releases/download/native-preview-21/MicFX-Installer.exe","size":bytes.len(),"digest":format!("sha256:{:x}",Sha256::digest(bytes))}]}));
+        data.as_array_mut().unwrap().push(json!({"draft":false,"tag_name":"native-preview-28","assets":[{"state":"uploaded","browser_download_url":"https://github.com/newbeeta/MicFX/releases/download/native-preview-28/MicFX-Installer.exe","size":bytes.len(),"digest":format!("sha256:{:x}",Sha256::digest(bytes))}]}));
         let r = candidate(&data).unwrap().unwrap();
         assert!(r.url.ends_with("/MicFX-Installer.exe"));
         let _available = State::Available(r.clone());

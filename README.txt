@@ -73,6 +73,27 @@ Optional display name — Microphone (MicFX)
 
 4. Presets, effects and calibration
 ----------------------------------
+  Voice Test
+  Choose headphones as Monitor Device, then click Voice Test beside the
+  headphone icon. Click Record Sample and speak. Stop starts a loop.
+  Recording stops automatically after 15 seconds. Adjust effects while
+  listening. Blue Bypass plays the original take. Gray plays the effects.
+  The preview only goes to Monitor Device. Live monitoring pauses during
+  playback. The virtual microphone still carries your live voice, and
+  edits to your preset also affect that live voice. Bypass is preview-only.
+  Stop regular WAV recording before starting a sample.
+  Re-record replaces the take. X or Escape discards it. Switching devices
+  or entering Smart Calibration also clears it. Minimizing or hiding the
+  window pauses Voice Test and discards the take after 5 continuous
+  minutes in the background. Samples stay in RAM and are not saved to WAV.
+
+  Auto Gain sits beside A/B in all three EQ modes. It defaults to off.
+  It estimates a fixed voice-weighted correction up to +/-6 dB from
+  EQ, Low Cut, Clarity, Bass Boost and Warmth. Input and Output remain
+  manual. Save the preset to keep the switch setting.
+  Parametric filter type, band count and Spectrum sit below Frequency,
+  Gain and Q. The filter list opens upward.
+
   Click the preset name. Under My Presets, the three buttons share one row.
   + Save New    Save current settings as a personal preset.
   Export        Write the current settings, including unsaved edits, to
@@ -111,7 +132,14 @@ Optional display name — Microphone (MicFX)
   unmute and restore bypassed panels. Choose a profile and press Start
   Calibration. Stay quiet for 5 seconds, speak normally for 10 seconds,
   then more loudly for 5 seconds. Compare Original and Enhanced using
-  headphones. Choose Apply Settings or Save as Preset.
+  headphones. If a sample fails, follow the hint and choose Retry Step
+  to repeat only that part. Expand Calibration Details to review the
+  adjustments. Choose Apply Settings, then save from the preset menu.
+  Smart Calibration uses your recorded speech and room noise to set
+  Vocal EQ, gain and compression. It checks for bursts of sibilance
+  around 5, 6.5 and 8 kHz before enabling de-essing. It checks the processed
+  level before applying output trim. Graphic and Parametric EQ start
+  with approximations of the same curve. You can fine-tune them later.
 
 5. Troubleshooting
 ------------------
@@ -126,7 +154,9 @@ Optional display name — Microphone (MicFX)
                         Check your voice app's attenuation settings too.
   Shortcut conflict     Free the shortcut and click Retry, or change it.
 
-By default X hides MicFX in the tray. Exit MicFX in Settings or the tray stops the
+Minimize keeps MicFX on the taskbar. X hides it in the system tray.
+Both pause visual updates while audio and shortcuts remain active.
+If the tray icon is unavailable, X exits so the window stays recoverable. Exit MicFX in Settings or the tray stops the
 audio stream. MicFX mute affects only audio sent by MicFX.
 Session backup — %LOCALAPPDATA%\MicFX\state.json
 Completely exit MicFX before copying session files.
@@ -138,7 +168,11 @@ Licensing and support • https://vb-audio.com/Services/licensing.htm
 Performance and routing
 ----------------------------
 Settings > Performance > Low Latency requests a short audio period when
-supported. The estimate includes buffers and DSP, not external app delays.
+supported. Both low latency modes use capture notifications when available
+and fall back to polling if necessary. Effect delay is part of the estimated
+latency. Each route estimate includes the latest capture batch, processing
+time, effect delay and frames waiting ahead in the output queue. Input + FX
+is shown if neither output is active. These are not end-to-end measurements.
 AI Quality adds 20 ms. Use Balanced if you hear dropouts.
 With FX enabled, a stereo peak guard limits the processed signal to -1 dBFS.
 Lower hardware gain if your microphone already clips before processing.
@@ -155,11 +189,17 @@ reached disk can be recovered. Recording does not resume automatically.
 
 Gaming audio
 ------------
-Enable Restoration > Noise Control and choose Noise Reduction, AI Gaming
-or AI Quality. Save the preset to retain your selection. Set Ultra Low Latency
+In Restoration > Noise Control, enable the effect and choose Adaptive for
+changing background noise. Strength scales the maximum Reduction in dB.
+Increase Preserve if word endings sound cut off. Adaptive lowers noise
+between phrases without buffering speech. For overlapping noise, try
+AI Gaming or AI Quality. Save the preset to retain your selection. Set Ultra Low Latency
 separately in Settings > Performance. AI Gaming uses the previous RNNoise
 analysis to control three frequency bands in the live signal. Sudden
 noises can pass through. AI Quality uses the denoised audio directly.
 Ultra Low requests the shortest supported period and replaces limiter
 lookahead with sample peak limiting. Choose Low Latency if sound breaks up.
 The estimate excludes VB-CABLE's internal buffering and receiving apps.
+
+TOOLTIPS
+In Settings > General, turn Show Tooltips on or off. Your tooltip language stays saved.

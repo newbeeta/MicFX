@@ -25,7 +25,7 @@ jobs:
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc-posix
         run: |
-          cargo +1.88.0 test --release --locked
+          cargo +1.88.0 test --release --locked -- --test-threads=1
           cargo +1.88.0 build --release --locked --target x86_64-pc-windows-gnu
       - name: Package and verify
         id: package
@@ -35,7 +35,7 @@ jobs:
           build=$(sed -n 's/^const BUILD: u32 = \([0-9]*\);/\1/p' src/updates.rs)
           grep -Fxq "!define VERSION \"$version.$build\"" setup.nsi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          mkdir dist release
+          mkdir -p dist release
           cp target/x86_64-pc-windows-gnu/release/micfx.exe dist/MicFX.exe
           cp README.txt NOTICE.txt LICENSE dist/
           makensis -V2 setup.nsi
@@ -48,35 +48,23 @@ jobs:
           path: release/
           if-no-files-found: error
   publish-installer:
-    if: github.repository == 'newbeeta/MicFX' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.head_commit.message == 'Publish MicFX installer 0.7.2.20'
+    needs: build
+    if: github.repository == 'newbeeta/MicFX' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.head_commit.message == 'Publish MicFX installer 0.7.2.27'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    concurrency: micfx-native-preview-20
+    concurrency: micfx-native-preview-27
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          persist-credentials: false
-      - name: Publish the tested Windows package
+          name: windows-x64
+      - name: Verify and publish Mic FX 0.7.2.27
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=native-preview-20
-          version=$(awk -F'"' '/^!define VERSION / {print $2}' setup.nsi)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          [[ "$tag" == "native-preview-${version##*.}" ]]
-          title="Mic FX $version"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release edit "$tag" --title "$title"
-            exit 0
-          fi
-          gh api "repos/$GH_REPO/git/blobs/4e78117173466f034852f90d123795cfbf1ba2c7" --jq .content | base64 -d > MicFX-Installer.exe
-          echo '8f7e0f573bd213cd49dea084b11724cb574b0dc343f6425df15c0ad6cb64526d  MicFX-Installer.exe' > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
-          cp MicFX-Installer.exe MicFX-Setup.exe
-          sha256sum MicFX-Setup.exe >> SHA256SUMS.txt
-          gh release create "$tag" --target "$GITHUB_SHA" --latest --title "$title" \
-            --notes "$title for Windows 10/11 x64. Close MicFX before installing. The installer is unsigned. VB-CABLE is optional. [FAQ](https://micfx.pages.dev/#faq)" \
-            MicFX-Installer.exe 'MicFX-Setup.exe#Compatibility update' SHA256SUMS.txt
+          gh release create native-preview-27 --target "$GITHUB_SHA" --latest --title "Mic FX 0.7.2.27" \
+            --notes "Windows 10/11 x64. Turn Show Tooltips on or off under Settings → General. Your preference and language are saved. Try Voice Test, compare effects with Bypass and use the updated Smart Calibration. Exit MicFX from the tray before installation. Unsigned installer. VB-CABLE is optional. [FAQ](https://micfx.pages.dev/#faq)" \
+            MicFX-Installer.exe SHA256SUMS.txt

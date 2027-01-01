@@ -75,6 +75,26 @@ impl Skin {
         }
     }
 }
+#[derive(Clone)]
+struct HoverTip {
+    control: Id,
+    rect: Rect,
+    start: f64,
+    key: String,
+    seen: bool,
+}
+impl HoverTip {
+    fn ready(&self, now: f64) -> bool {
+        self.seen && now - self.start >= 0.5
+    }
+    fn bounds(&self, text: Vec2) -> Rect {
+        let size = text + vec2(22., 12.);
+        let x = if self.rect.top() >= 724. { self.rect.center().x } else { 625. };
+        let x = (x - size.x / 2.).clamp(8., 1242. - size.x);
+        Rect::from_min_size(pos2(x, 724. - 8. - size.y), size)
+    }
+}
+
 pub struct Canvas<'a> {
     pub ui: &'a mut Ui,
     pub skin: &'a Skin,
@@ -202,45 +222,54 @@ impl Canvas<'_> {
         if self.disabled {
             return res;
         }
-        if res.hovered() && !tip.is_empty() {
-            let now = self.ui.input(|i| i.time);
-            let id = Id::new("footer_hint");
-            self.ui.data_mut(|d| {
-                let data =
-                    d.get_temp_mut_or_insert_with(id, || (res.id.value(), now, String::new()));
-                if data.0 != res.id.value() {
-                    *data = (res.id.value(), now, String::new())
-                }
-                data.2 = tip.to_string()
-            });
+        if res.hovered() && !tip.is_empty() && !self.ui.input(|i| i.pointer.any_down()) {
+            self.track_tip(res.id, a, tip);
         }
         res.on_hover_cursor(CursorIcon::PointingHand)
     }
-    pub fn footer_hint(&self) {
+    pub fn track_tip(&self, control: Id, rect: Rect, key: &str) {
+        let now = self.ui.input(|i| i.time);
+        self.ui.data_mut(|d| {
+            let hint = d.get_temp_mut_or_insert_with(Id::new("footer_hint"), || HoverTip {
+                control, rect, start: now, key: key.into(), seen: true,
+            });
+            if hint.control != control || hint.key != key || hint.rect != rect {
+                hint.control = control;
+                hint.rect = rect;
+                hint.start = now;
+                hint.key.clear();
+                hint.key.push_str(key);
+            }
+            hint.seen = true;
+        });
+    }
+    pub fn footer_hint(&self, voice: bool, indonesian: bool, enabled: bool) {
         let id = Id::new("footer_hint");
-        let Some((element, start, text)) = self
-            .ui
-            .data_mut(|d| d.remove_temp::<(u64, f64, String)>(id))
-        else {
-            return;
-        };
-        if text.is_empty() {
-            return;
-        }
-        if self
-            .ui
-            .input(|i| !i.pointer.any_down() && i.time - start >= 0.5)
-        {
+        let Some(mut hint) = self.ui.data_mut(|d| {let value = d.get_temp::<HoverTip>(id); d.remove::<HoverTip>(id); value}) else { return };
+        if !enabled || !hint.seen || self.ui.input(|i| i.pointer.any_down()) { return; }
+        if hint.ready(self.ui.input(|i| i.time)) {
+            let text = crate::tips::control(&hint.key, indonesian);
             let font = FontId::new(12., FontFamily::Name("regular".into()));
-            let mut job =
-                epaint::text::LayoutJob::simple(text, font, C::from_rgb(190, 200, 219), 337.);
-            job.wrap.max_rows = 3;
+            let floating = voice || hint.rect.top() >= 724.;
+            let mut job = epaint::text::LayoutJob::simple(
+                text.to_owned(), font, C::from_rgb(211, 218, 232),
+                if floating { 350. } else { 288. },
+            );
+            job.wrap.max_rows = 2;
             job.halign = Align::Center;
             let g = self.p().layout_job(job);
-            self.p().galley(pos2(921., 757. - g.size().y / 2.), g, W);
+            let at = if floating {
+                let a = hint.bounds(g.size());
+                self.rect(a, 8, C::from_rgb(24, 27, 36));
+                self.p().rect_stroke(a, 8, (1., C::from_gray(65)), StrokeKind::Inside);
+                a.center()
+            } else {
+                pos2(942., 757.)
+            };
+            self.p().galley(at - vec2(0., g.size().y / 2.), g, W);
         }
-        self.ui
-            .data_mut(|d| d.insert_temp(id, (element, start, String::new())))
+        hint.seen = false;
+        self.ui.data_mut(|d| d.insert_temp(id, hint));
     }
     pub fn click(&mut self, a: Rect, t: &str) -> bool {
         !self.disabled && self.hit(a, t).clicked()
@@ -260,7 +289,7 @@ impl Canvas<'_> {
             .galley(pos, g, c);
         rect
     }
-    pub fn field(&mut self, a: Rect, t: &str) -> bool {
+    pub fn field(&mut self, a: Rect, t: &str, tip: &str) -> bool {
         let hover = !self.disabled && self.ui.rect_contains_pointer(a);
         let fade = self.ui.ctx().animate_bool_with_time(
             self.ui.next_auto_id().with("field_hover"),
@@ -290,7 +319,7 @@ impl Canvas<'_> {
             W,
         );
         self.icon("ChevronDown", a.right() - 16., a.center().y, 17., W);
-        self.click(a, t)
+        self.click(a, tip)
     }
     pub fn toggle(&mut self, x: f32, y: f32, t: &str, v: bool) -> bool {
         self.text(x, y + 5., t, 15., W);
@@ -310,3 +339,17 @@ impl Canvas<'_> {
     }
 }
 const WHT: C = C::WHITE;
+
+#[test]
+fn voice_hints_clear_the_footer() {
+    for x in [16., 421., 475., 670., 745., 835., 1214.] {
+        let hint = HoverTip {control: Id::new("test"), rect:r(x-20.,737.,40.,40.),
+            start: 1., key: "hearDry".into(), seen:true};
+        assert!(!hint.ready(1.499));
+        assert!(hint.ready(1.5));
+        let bounds = hint.bounds(vec2(350.,36.));
+        assert!(bounds.left()>=8. && bounds.right()<=1242.);
+        assert!(bounds.bottom()<=716.);
+        assert!(!bounds.intersects(r(814.,736.,42.,42.)));
+    }
+}
