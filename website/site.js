@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id)
 const tabs=[
-['performance','Low Latency','At 48 kHz, MicFX estimated 29.7 ms of latency on this setup. Your devices and effects affect the estimate. Virtual cables and voice apps can add delay.','Pada perangkat ini, MicFX memperkirakan latensi 29,7 ms di 48 kHz. Hasil bergantung pada perangkat dan efek. Kabel virtual dan aplikasi obrolan bisa menambah jeda.'],
+['ultra','Ultra Low Latency','12.9 ms estimated virtual mic latency at 48 kHz, with 3.4% DSP load and zero input dropouts on this setup. Devices and effects can change latency. Voice apps and virtual cables can add delay.','Estimasi latensi mikrofon virtual 12,9 ms pada 48 kHz, dengan beban DSP 3,4% dan tanpa input terputus pada perangkat ini. Hasil bergantung pada perangkat dan efek. Aplikasi suara dan kabel virtual bisa menambah jeda.'],
 ['eq','Equalizer','Shape your voice with Vocal EQ, Graphic or Parametric controls. Switch between A and B to compare two settings.','Atur karakter suara dengan Vocal EQ, Graphic, atau Parametric. Gunakan A dan B untuk membandingkan dua pengaturan.'],
 ['enhancement','Enhancement','Blend in Tube Saturation for warmth and use Vocal Presence to help speech stand out.','Tambahkan kehangatan dengan Tube Saturation dan gunakan Vocal Presence agar ucapan lebih menonjol.'],
 ['calibration','Calibration','Choose a voice profile, then let Smart Calibration listen to your room and voice for 20 seconds. Preview the result before saving.','Pilih profil suara, lalu biarkan Smart Calibration mengukur suara ruangan dan suaramu selama 20 detik. Dengarkan hasilnya sebelum menyimpan.']]
@@ -55,7 +55,7 @@ if(requestedLanguage==='id'||requestedLanguage==='en') lang=+(requestedLanguage=
 function show(i){
  active=i
  const tab=tabs[i]
- $('screen').src='app-'+tab[0]+'.webp'
+ $('screen').src=tab[0]==='ultra'?'app-ultra.svg':'app-'+tab[0]+'.webp'
  $('full').href=$('screen').src
  $('screen').alt='MicFX · '+tab[1]
  $('caption').textContent=tab[2+lang]
